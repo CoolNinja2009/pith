@@ -55,6 +55,7 @@ fn with_apps(apps: &[&str]) -> Config {
 
 #[test]
 fn home_controls_reflect_the_config_and_emit_matching_events() {
+    let _ui = ui::one_window_at_a_time();
     let window = open(&Config::default());
     assert!(checked(&window, "Suggest as I type"));
     take_events();
@@ -74,6 +75,7 @@ fn home_controls_reflect_the_config_and_emit_matching_events() {
 
 #[test]
 fn choices_select_one_segment_and_apply_their_setting() {
+    let _ui = ui::one_window_at_a_time();
     let window = open(&Config::default());
     window.show_page(Page::General);
     take_events();
@@ -96,6 +98,7 @@ fn choices_select_one_segment_and_apply_their_setting() {
 
 #[test]
 fn a_recorded_key_rebinds_and_a_taken_key_explains_itself() {
+    let _ui = ui::one_window_at_a_time();
     let window = open(&Config::default());
     window.show_page(Page::Shortcuts);
     take_events();
@@ -122,6 +125,7 @@ fn a_recorded_key_rebinds_and_a_taken_key_explains_itself() {
 
 #[test]
 fn an_app_rule_is_removed_by_its_own_button() {
+    let _ui = ui::one_window_at_a_time();
     let window = open(&with_apps(&["Slack", "\u{540d}\u{524d}"]));
     window.show_page(Page::Apps);
     take_events();
@@ -135,6 +139,7 @@ fn an_app_rule_is_removed_by_its_own_button() {
 
 #[test]
 fn refresh_follows_the_config_and_the_overview() {
+    let _ui = ui::one_window_at_a_time();
     let window = open(&Config::default());
     take_events();
     let mut overview = Overview::default();
@@ -151,6 +156,7 @@ fn refresh_follows_the_config_and_the_overview() {
 
 #[test]
 fn closing_reports_once_and_drop_is_safe_after_close() {
+    let _ui = ui::one_window_at_a_time();
     for (message, wparam) in [(WM_CLOSE, 0), (WM_COMMAND, IDCANCEL.0 as usize)] {
         let window = open(&Config::default());
         take_events();
@@ -164,6 +170,7 @@ fn closing_reports_once_and_drop_is_safe_after_close() {
 
 #[test]
 fn a_dpi_change_rescales_the_window() {
+    let _ui = ui::one_window_at_a_time();
     let window = open(&Config::default());
     let mut before = RECT::default();
     unsafe {
@@ -190,6 +197,7 @@ fn a_dpi_change_rescales_the_window() {
 
 #[test]
 fn an_immersive_color_change_rethemes_the_window() {
+    let _ui = ui::one_window_at_a_time();
     let window = open(&Config::default());
     for dark in [true, false] {
         force_dark_theme(Some(dark));
@@ -206,6 +214,7 @@ fn an_immersive_color_change_rethemes_the_window() {
 
 #[test]
 fn a_rival_row_appears_only_when_set() {
+    let _ui = ui::one_window_at_a_time();
     let window = open(&Config::default());
     let rows = || read(|model| model.layout.controls.len()).unwrap();
     let plain = rows();
@@ -221,6 +230,7 @@ fn a_rival_row_appears_only_when_set() {
 
 #[test]
 fn every_control_fits_inside_the_pane_without_overlapping() {
+    let _ui = ui::one_window_at_a_time();
     let config = with_apps(&["a", "b", "c", "d"]);
     for page in Page::ALL {
         let window = open(&config);

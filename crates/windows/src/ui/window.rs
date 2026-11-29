@@ -76,3 +76,11 @@ pub fn follow_suggested_rect(window: HWND, lparam: LPARAM) {
         );
     }
 }
+
+#[cfg(test)]
+pub fn one_window_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    static WINDOWS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    WINDOWS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}

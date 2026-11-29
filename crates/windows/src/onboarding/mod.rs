@@ -189,6 +189,7 @@ mod tests {
 
     #[test]
     fn dpi_and_theme_changes_are_applied_live() {
+        let _ui = ui::one_window_at_a_time();
         let window = Onboarding::create(marker("live"), false, &Reach::ThisPc).unwrap();
         let hwnd = window.controls().window;
         let before = frame_width(hwnd);
