@@ -3,10 +3,12 @@ use std::path::{Path, PathBuf};
 use atspi::AtspiError;
 use std::sync::Mutex;
 
-use pith_core::{entry_of, is_generic_entry, is_runtime, is_unlisted_id, log};
+use pith_core::log;
 use zbus::Connection;
 use zbus::fdo::DBusProxy;
 use zbus::names::{BusName, UniqueName};
+
+use crate::apps::{APPS, SNAP_PREFIX, entry_of, is_generic_entry, is_runtime};
 
 const PROC_ROOT: &str = "/proc";
 const EXECUTABLE_LINK: &str = "exe";
@@ -15,7 +17,6 @@ const ENVIRONMENT: &str = "environ";
 const REPLACED_SUFFIX: &str = " (deleted)";
 const FLATPAK_VARIABLE: &str = "FLATPAK_ID";
 const SNAP_VARIABLE: &str = "SNAP_NAME";
-const SNAP_PREFIX: &str = "snap.";
 
 static ANNOUNCED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 const SET_ENVIRONMENT_FLAG: &str = "--setenv";
@@ -82,7 +83,7 @@ fn sandbox_name(pid: u32) -> Option<String> {
 
 fn announce(app: &str) {
     let mut seen = ANNOUNCED.lock().unwrap_or_else(|error| error.into_inner());
-    if is_unlisted_id(app) && !seen.iter().any(|known| known == app) {
+    if APPS.is_unlisted_id(app) && !seen.iter().any(|known| known == app) {
         seen.push(app.to_string());
         log(&format!(
             "{app} is not a known app, so it is off unless allowed_apps lists \"{app}\""

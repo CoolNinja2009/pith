@@ -1,7 +1,6 @@
 use super::Config;
 use super::setting::Setting;
-use crate::apps::hosts::is_unlisted_id;
-use crate::apps::{Access, Surface, app_name, editor, same_app, surface};
+use crate::apps::{Access, Surface, app_name};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AppChoice {
@@ -14,14 +13,14 @@ impl Config {
         if app_name(app).is_empty() {
             return Access::Off;
         }
-        let listed = |apps: &[String]| apps.iter().any(|listed| same_app(listed, app));
-        match surface(app).map(|(surface, _)| surface) {
+        let listed = |apps: &[String]| apps.iter().any(|listed| self.apps.same_app(listed, app));
+        match self.apps.surface(app).map(|(surface, _)| surface) {
             Some(Surface::Secure | Surface::Terminal) => Access::Off,
             _ if listed(&self.blocked_apps) => Access::Off,
             Some(Surface::Editor) if listed(&self.allowed_apps) => Access::OptedIn,
             Some(Surface::Editor) => Access::OffByDefault,
-            None if is_unlisted_id(app) && listed(&self.allowed_apps) => Access::OptedIn,
-            None if is_unlisted_id(app) => Access::OffByDefault,
+            None if self.apps.is_unlisted_id(app) && listed(&self.allowed_apps) => Access::OptedIn,
+            None if self.apps.is_unlisted_id(app) => Access::OffByDefault,
             None => Access::On,
         }
     }
@@ -50,7 +49,7 @@ impl Config {
             .or_else(|| {
                 self.blocked_apps
                     .iter()
-                    .any(|blocked| same_app(blocked, app))
+                    .any(|blocked| self.apps.same_app(blocked, app))
                     .then(|| Setting::Unblock(app.to_string()))
             })
     }
@@ -68,12 +67,17 @@ impl Config {
 
     pub fn unblock_app(&mut self, app: &str) -> bool {
         let before = self.blocked_apps.len();
-        self.blocked_apps.retain(|blocked| !same_app(blocked, app));
+        self.blocked_apps
+            .retain(|blocked| !self.apps.same_app(blocked, app));
         self.blocked_apps.len() != before
     }
 
     pub fn allow_app(&mut self, app: &str) -> bool {
-        let Some(editor) = editor(app).filter(|_| self.access(app) == Access::OffByDefault) else {
+        let Some(editor) = self
+            .apps
+            .editor(app)
+            .filter(|_| self.access(app) == Access::OffByDefault)
+        else {
             return false;
         };
         self.allowed_apps.push(editor.to_string());
@@ -82,7 +86,8 @@ impl Config {
 
     pub fn disallow_app(&mut self, app: &str) -> bool {
         let before = self.allowed_apps.len();
-        self.allowed_apps.retain(|allowed| !same_app(allowed, app));
+        self.allowed_apps
+            .retain(|allowed| !self.apps.same_app(allowed, app));
         self.allowed_apps.len() != before
     }
 }

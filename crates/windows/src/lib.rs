@@ -1,5 +1,6 @@
 #![cfg(windows)]
 
+mod apps;
 mod control;
 mod field;
 mod input;
@@ -12,6 +13,7 @@ mod text;
 mod tray;
 mod ui;
 
+pub use apps::APPS;
 pub use control::reveal_running_instance;
 pub use field::reader::{Reader, SnapshotCallback, Source};
 pub use input::clipboard::{Trigger, paste};
@@ -35,4 +37,4 @@ pub use system::shortcut::ensure_start_menu_shortcut;
 pub use system::vault::DpapiVault;
 pub use ui::brand;
 #[doc(hidden)]
-pub use ui::{Taskbar, force_dark_theme};
+pub use ui::{Taskbar, force_dark_theme, release_resources};

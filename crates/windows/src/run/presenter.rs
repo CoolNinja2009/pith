@@ -1,4 +1,4 @@
-use pith_core::{Config, Counts, ForegroundApp, Model, Preferences, SkipReason, TrayView, log};
+use pith_core::{Config, Counts, Preferences, Standing, TrayView, log};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{IsDialogMessageW, MSG};
 use windows::core::w;
@@ -21,9 +21,7 @@ pub struct Presenter {
     onboarding: Option<Onboarding>,
     foreground: Foreground,
     records: Records,
-    model: Model,
-    skip: Option<SkipReason>,
-    notice: Option<String>,
+    pub standing: Standing,
     update: Update,
     appearance: Appearance,
     style: Vec<StyleLine>,
@@ -48,17 +46,11 @@ impl Presenter {
             onboarding,
             foreground: Foreground::default(),
             records: Records::open(options.data_dir.as_deref()),
-            model: Model::Loading,
-            skip: None,
-            notice: options.notice.clone(),
+            standing: Standing::new(options.notice.clone()),
             update: Update::default(),
             appearance,
             style: Vec::new(),
         }
-    }
-
-    pub fn set_model(&mut self, model: Model) {
-        self.model = model;
     }
 
     pub fn set_style(&mut self, style: Vec<StyleLine>) {
@@ -71,7 +63,7 @@ impl Presenter {
 
     pub fn set_appearance(&mut self, appearance: Appearance, prefs: &Preferences) {
         self.appearance = appearance;
-        self.show_tray(prefs, self.foreground_view(prefs));
+        self.show_tray(self.standing.tray_view(prefs));
     }
 
     pub fn update(&self) -> &Update {
@@ -80,10 +72,6 @@ impl Presenter {
 
     pub fn set_update(&mut self, update: Update) {
         self.update = update;
-    }
-
-    pub fn set_skip(&mut self, skip: Option<SkipReason>) {
-        self.skip = skip;
     }
 
     pub fn set_auto_paused(&self, apps: &[String]) {
@@ -122,62 +110,47 @@ impl Presenter {
         self.tray.as_ref().and_then(Tray::poll)
     }
 
-    pub fn foreground_app(&self) -> Option<String> {
-        self.foreground.app().map(str::to_string)
-    }
-
     pub fn poll(&mut self, prefs: &Preferences) {
         if self.tray.is_some() {
-            self.foreground.poll();
+            if let Some(app) = self.foreground.poll() {
+                self.standing.set_app(&app);
+            }
             self.refresh(prefs);
         }
     }
 
     pub fn refresh(&self, prefs: &Preferences) {
-        let app = self.foreground_view(prefs);
-        self.show_settings(prefs, app.clone());
-        self.show_tray(prefs, app);
+        let view = self.standing.tray_view(prefs);
+        self.show_settings(prefs, &view);
+        self.show_tray(view);
     }
 
     pub fn refresh_settings(&self, prefs: &Preferences) {
-        self.show_settings(prefs, self.foreground_view(prefs));
+        self.show_settings(prefs, &self.standing.tray_view(prefs));
     }
 
-    fn show_settings(&self, prefs: &Preferences, app: Option<ForegroundApp>) {
+    fn show_settings(&self, prefs: &Preferences, view: &TrayView) {
         if let Some(window) = self.settings.as_ref().filter(|window| window.is_open()) {
-            window.refresh(prefs.saved(), &self.overview(prefs, app));
+            window.refresh(prefs.saved(), &self.overview(view.clone()));
         }
     }
 
-    fn show_tray(&self, prefs: &Preferences, app: Option<ForegroundApp>) {
+    fn show_tray(&self, view: TrayView) {
         let Some(tray) = &self.tray else { return };
         tray.show(TrayFace {
-            view: TrayView {
-                status: self.status_line(prefs),
-                active: prefs.enabled(),
-                pause: prefs.shown_pause(),
-                foreground: app,
-            },
+            view,
             taskbar: self.appearance.taskbar,
             icon_px: self.appearance.icon_px,
             update: self.update.clone(),
         });
     }
 
-    fn status_line(&self, prefs: &Preferences) -> String {
-        prefs.status_line(&self.model, self.skip, self.notice.as_deref())
-    }
-
-    fn foreground_view(&self, prefs: &Preferences) -> Option<ForegroundApp> {
-        self.foreground.app().map(|name| prefs.foreground_app(name))
-    }
-
-    fn overview(&self, prefs: &Preferences, app: Option<ForegroundApp>) -> Overview {
+    fn overview(&self, view: TrayView) -> Overview {
         Overview {
-            status: self.status_line(prefs),
+            status: view.status,
             stats: self.records.view(),
-            pause: prefs.shown_pause(),
-            app,
+            pause: view.pause,
+            app: view.foreground,
             start_with_windows: registry::start_with_windows(),
             style: self.style.clone(),
         }
@@ -208,7 +181,7 @@ impl Presenter {
         match SettingsWindow::open(
             prefs.saved(),
             prefs.recommended(),
-            &self.overview(prefs, self.foreground_view(prefs)),
+            &self.overview(self.standing.tray_view(prefs)),
         ) {
             Ok(window) => {
                 window.show();

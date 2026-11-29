@@ -1,7 +1,3 @@
-pub(crate) mod hosts;
-
-use hosts::{alias_of, is_unlisted_id};
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Surface {
     Secure,
@@ -9,190 +5,19 @@ pub enum Surface {
     Editor,
 }
 
-type Names = [(Surface, &'static [&'static str]); 3];
-
-#[cfg(windows)]
-const WINDOWS: Names = [
-    (
-        Surface::Secure,
-        &[
-            "1Password",
-            "KeePass",
-            "KeePassXC",
-            "Bitwarden",
-            "Dashlane",
-            "LastPass",
-            "LockApp",
-            "LogonUI",
-            "consent",
-            "CredentialUIBroker",
-        ],
-    ),
-    (
-        Surface::Terminal,
-        &[
-            "WindowsTerminal",
-            "cmd",
-            "powershell",
-            "pwsh",
-            "conhost",
-            "wt",
-        ],
-    ),
-    (
-        Surface::Editor,
-        &[
-            "Code",
-            "Cursor",
-            "devenv",
-            "idea64",
-            "pycharm64",
-            "rider64",
-            "zed",
-        ],
-    ),
-];
-
-#[cfg(target_os = "linux")]
-const LINUX: Names = [
-    (
-        Surface::Secure,
-        &[
-            "1password",
-            "keepass",
-            "keepass2",
-            "keepassx",
-            "keepassxc",
-            "bitwarden",
-            "enpass",
-            "dashlane",
-            "lastpass",
-            "gcr-prompter",
-            "seahorse",
-            "pinentry",
-            "pinentry-curses",
-            "pinentry-emacs",
-            "pinentry-gnome3",
-            "pinentry-gtk",
-            "pinentry-gtk-2",
-            "pinentry-gtk2",
-            "pinentry-qt",
-            "pinentry-qt4",
-            "pinentry-qt5",
-            "pinentry-tty",
-            "ssh-askpass",
-            "ksshaskpass",
-            "lxqt-openssh-askpass",
-            "polkit-gnome-authentication-agent-1",
-            "polkit-kde-authentication-agent-1",
-            "polkit-mate-authentication-agent-1",
-            "lxqt-policykit-agent",
-            "xfce-polkit",
-            "hyprpolkitagent",
-            "swaylock",
-            "i3lock",
-            "hyprlock",
-            "gtklock",
-            "xsecurelock",
-            "xscreensaver",
-        ],
-    ),
-    (
-        Surface::Terminal,
-        &[
-            "alacritty",
-            "contour",
-            "cool-retro-term",
-            "foot",
-            "footclient",
-            "ghostty",
-            "gnome-console",
-            "gnome-terminal-server",
-            "guake",
-            "kgx",
-            "kitty",
-            "konsole",
-            "lxterminal",
-            "mate-terminal",
-            "ptyxis",
-            "qterminal",
-            "rxvt",
-            "sakura",
-            "st",
-            "terminator",
-            "terminology",
-            "tilda",
-            "tilix",
-            "urxvt",
-            "uxterm",
-            "wezterm",
-            "wezterm-gui",
-            "xfce4-terminal",
-            "xterm",
-            "yakuake",
-        ],
-    ),
-    (
-        Surface::Editor,
-        &[
-            "code",
-            "code-oss",
-            "codium",
-            "vscodium",
-            "cursor",
-            "windsurf",
-            "zed",
-            "zeditor",
-            "zed-editor",
-            "idea",
-            "pycharm",
-            "webstorm",
-            "clion",
-            "goland",
-            "rider",
-            "rubymine",
-            "phpstorm",
-            "datagrip",
-            "studio",
-        ],
-    ),
-];
-
-#[cfg(target_os = "linux")]
-const PASTE_ONLY: &[&str] = &[
-    "firefox",
-    "firefox-bin",
-    "firefox-esr",
-    "firefox.real",
-    "librewolf",
-    "thunderbird",
-    "thunderbird-bin",
-    "tor-browser",
-];
-
-#[cfg(not(target_os = "linux"))]
-const PASTE_ONLY: &[&str] = &[];
-
-#[cfg(not(any(windows, target_os = "linux")))]
-const UNSUPPORTED: Names = [
-    (Surface::Secure, &[]),
-    (Surface::Terminal, &[]),
-    (Surface::Editor, &[]),
-];
-
-#[cfg(windows)]
-fn surfaces() -> &'static Names {
-    &WINDOWS
+#[derive(Debug, PartialEq, Eq)]
+pub struct AppIds {
+    pub prefix: &'static str,
+    pub min_dots: usize,
 }
 
-#[cfg(target_os = "linux")]
-fn surfaces() -> &'static Names {
-    &LINUX
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-fn surfaces() -> &'static Names {
-    &UNSUPPORTED
+#[derive(Debug, PartialEq, Eq)]
+pub struct AppCatalog {
+    pub secure: &'static [&'static str],
+    pub terminal: &'static [&'static str],
+    pub editor: &'static [&'static str],
+    pub aliases: &'static [(&'static str, &'static str)],
+    pub ids: Option<AppIds>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -222,62 +47,96 @@ pub fn app_name(path_or_name: &str) -> &str {
     stem
 }
 
-pub fn same_app(a: &str, b: &str) -> bool {
-    lowered(a).eq(lowered(b))
-}
-
 fn lowered(app: &str) -> impl Iterator<Item = char> + '_ {
-    canonical(app).chars().flat_map(char::to_lowercase)
+    app.chars().flat_map(char::to_lowercase)
 }
 
-fn canonical(app: &str) -> &str {
-    let name = app_name(app);
-    alias_of(name).unwrap_or(name)
-}
+impl AppCatalog {
+    pub const EMPTY: Self = Self {
+        secure: &[],
+        terminal: &[],
+        editor: &[],
+        aliases: &[],
+        ids: None,
+    };
 
-pub fn surface(app: &str) -> Option<(Surface, &'static str)> {
-    surfaces().iter().find_map(|(surface, names)| {
-        names
-            .iter()
-            .find(|name| same_app(name, app))
-            .map(|name| (*surface, *name))
-    })
-}
-
-pub fn inserts_by_paste(app: &str) -> bool {
-    PASTE_ONLY.iter().any(|name| same_app(name, app))
-}
-
-pub fn editor(app: &str) -> Option<&'static str> {
-    surface(app).and_then(|(surface, name)| (surface == Surface::Editor).then_some(name))
-}
-
-pub fn editors_among(apps: &[String]) -> Vec<String> {
-    let mut kept: Vec<String> = Vec::new();
-    for name in apps.iter().filter_map(|app| editor(app)) {
-        if !kept.iter().any(|known| known == name) {
-            kept.push(name.to_string());
-        }
+    pub fn same_app(&self, a: &str, b: &str) -> bool {
+        lowered(self.canonical(a)).eq(lowered(self.canonical(b)))
     }
-    kept
+
+    fn canonical<'a>(&self, app: &'a str) -> &'a str {
+        let name = app_name(app);
+        self.alias_of(name).unwrap_or(name)
+    }
+
+    fn alias_of(&self, id: &str) -> Option<&'static str> {
+        self.aliases
+            .iter()
+            .find(|(known, _)| known.eq_ignore_ascii_case(id))
+            .map(|(_, alias)| *alias)
+    }
+
+    pub(crate) fn surface(&self, app: &str) -> Option<(Surface, &'static str)> {
+        [
+            (Surface::Secure, self.secure),
+            (Surface::Terminal, self.terminal),
+            (Surface::Editor, self.editor),
+        ]
+        .into_iter()
+        .find_map(|(surface, names)| {
+            names
+                .iter()
+                .find(|name| self.same_app(name, app))
+                .map(|name| (surface, *name))
+        })
+    }
+
+    pub(crate) fn editor(&self, app: &str) -> Option<&'static str> {
+        self.surface(app)
+            .and_then(|(surface, name)| (surface == Surface::Editor).then_some(name))
+    }
+
+    fn editors_among(&self, apps: &[String]) -> Vec<String> {
+        let mut kept: Vec<String> = Vec::new();
+        for name in apps.iter().filter_map(|app| self.editor(app)) {
+            if !kept.iter().any(|known| known == name) {
+                kept.push(name.to_string());
+            }
+        }
+        kept
+    }
+
+    pub(crate) fn allowable_among(&self, apps: &[String]) -> Vec<String> {
+        let mut kept = self.editors_among(apps);
+        for app in apps.iter().filter(|app| self.is_unlisted_id(app)) {
+            if !kept.iter().any(|known| self.same_app(known, app)) {
+                kept.push(app.clone());
+            }
+        }
+        kept
+    }
+
+    pub fn is_unlisted_id(&self, app: &str) -> bool {
+        let Some(ids) = &self.ids else {
+            return false;
+        };
+        let name = app_name(app);
+        (name.starts_with(ids.prefix) || name.matches('.').count() >= ids.min_dots)
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+            && self.alias_of(name).is_none()
+    }
 }
 
 #[cfg(test)]
-pub(crate) fn sample(wanted: Surface) -> &'static str {
-    surfaces()
-        .iter()
-        .find(|(surface, _)| *surface == wanted)
-        .and_then(|(_, names)| names.first())
-        .copied()
-        .unwrap_or_default()
-}
+pub(crate) const TERMINAL: &str = "WindowsTerminal";
 
-pub fn allowable_among(apps: &[String]) -> Vec<String> {
-    let mut kept = editors_among(apps);
-    for app in apps.iter().filter(|app| is_unlisted_id(app)) {
-        if !kept.iter().any(|known| same_app(known, app)) {
-            kept.push(app.clone());
-        }
-    }
-    kept
-}
+#[cfg(test)]
+pub(crate) static TESTED: AppCatalog = AppCatalog {
+    secure: &["1Password", "KeePass"],
+    terminal: &[TERMINAL],
+    editor: &["Code"],
+    aliases: &[],
+    ids: None,
+};

@@ -1,7 +1,7 @@
 use std::time::{Duration, Instant};
 
 use pith_core::{Action, Sample, Setting, StyleStore, sentence_end};
-use pith_windows::{DpapiVault, Inbound, KeyAction, UiEvent};
+use pith_windows::{APPS, DpapiVault, Inbound, KeyAction, UiEvent};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::PCWSTR;
@@ -26,7 +26,7 @@ fn learned(seen: &[Action]) -> Vec<&Sample> {
 }
 
 fn stored(file: &std::path::Path) -> Option<Vec<Sample>> {
-    let store = StyleStore::open(file.to_path_buf(), Box::new(DpapiVault)).ok()?;
+    let store = StyleStore::open(file.to_path_buf(), Box::new(DpapiVault), &APPS).ok()?;
     Some(store.memory().entries().to_vec())
 }
 

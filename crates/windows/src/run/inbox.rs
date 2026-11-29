@@ -127,7 +127,7 @@ impl App {
     }
 
     fn model_changed(&mut self, model: Model, event: OnboardingEvent) {
-        self.presenter.set_model(model);
+        self.presenter.standing.set_model(model);
         self.refresh();
         self.presenter.onboard(event);
     }

@@ -1,4 +1,4 @@
-use pith_core::{Config, Setting, same_app};
+use pith_core::{Config, Setting};
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -9,6 +9,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, PCWSTR};
 
+use crate::apps::APPS;
 use crate::system::process::{process_name, window_pid};
 use crate::system::wide::wide;
 
@@ -45,7 +46,7 @@ unsafe extern "system" fn collect(window: HWND, data: LPARAM) -> BOOL {
         .filter(|pid| *pid != own)
         .and_then(process_name);
     if let Some(name) = name
-        && !apps.iter().any(|known| same_app(known, &name))
+        && !apps.iter().any(|known| APPS.same_app(known, &name))
     {
         apps.push(name);
     }

@@ -20,26 +20,19 @@ fn class_name(hwnd: HWND) -> String {
 #[derive(Default)]
 pub struct Foreground {
     window: isize,
-    app: Option<String>,
 }
 
 impl Foreground {
-    pub fn app(&self) -> Option<&str> {
-        self.app.as_deref()
-    }
-
-    pub fn poll(&mut self) {
+    pub fn poll(&mut self) -> Option<String> {
         let hwnd = unsafe { GetForegroundWindow() };
         if hwnd.is_invalid() || hwnd.0 as isize == self.window {
-            return;
+            return None;
         }
         self.window = hwnd.0 as isize;
-        let Some(pid) = window_pid(hwnd) else { return };
+        let pid = window_pid(hwnd)?;
         if pid == std::process::id() || SHELL_CLASSES.contains(&class_name(hwnd).as_str()) {
-            return;
+            return None;
         }
-        if let Some(name) = process_name(pid) {
-            self.app = Some(name);
-        }
+        process_name(pid)
     }
 }

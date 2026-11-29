@@ -10,8 +10,7 @@ mod style;
 mod text;
 mod types;
 
-pub use apps::hosts::{entry_of, is_generic_entry, is_runtime, is_unlisted_id};
-pub use apps::{Access, app_name, inserts_by_paste, same_app};
+pub use apps::{Access, AppCatalog, AppIds, app_name};
 pub use config::preset::{Hardware, ModelPreset, available_cores};
 pub use config::reach::Reach;
 pub use config::setting::{
@@ -40,8 +39,10 @@ pub use render::scene::{
 };
 pub use render::shading::{Pill, PillStyle, Scheme, Shading};
 pub use session::copy::duration;
+pub use session::observer::Observer;
 pub use session::pause::{Pause, PauseSpan, Pauses};
 pub use session::preferences::Preferences;
+pub use session::standing::Standing;
 pub use session::stats::{Counts, Day, HISTORY_DAYS, Ledger, Stats};
 pub use session::status::{Model, Status};
 pub use session::tray::{

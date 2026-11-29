@@ -22,9 +22,9 @@ pub const FLAGS: &[Extra] = &[
 mod enabled {
     use std::fs::File;
     use std::io::Write;
-    use std::sync::mpsc::{Sender, channel};
+    use std::sync::mpsc::channel;
 
-    use pith_core::Action;
+    use pith_core::{Action, Observer};
     use pith_linux::{InsertPolicy, Options};
     use serde_json::json;
 
@@ -33,7 +33,7 @@ mod enabled {
     pub const INSERT_FLAG: &str = "--insert";
     pub const RECORD_FLAG: &str = "--record";
 
-    fn record(path: &str) -> Result<Sender<Action>, String> {
+    fn record(path: &str) -> Result<Observer, String> {
         let mut file = File::create(path).map_err(|error| format!("{RECORD_FLAG}: {error}"))?;
         let (sender, received) = channel();
         std::thread::spawn(move || {
@@ -48,7 +48,7 @@ mod enabled {
                 }
             }
         });
-        Ok(sender)
+        Ok(Observer::new(sender))
     }
 
     pub fn apply(cli: &Cli, options: &mut Options) -> Result<(), String> {
@@ -62,7 +62,11 @@ mod enabled {
                 ));
             }
         };
-        options.observer = cli.value(RECORD_FLAG).map(record).transpose()?;
+        options.observer = cli
+            .value(RECORD_FLAG)
+            .map(record)
+            .transpose()?
+            .unwrap_or_default();
         Ok(())
     }
 }

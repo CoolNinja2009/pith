@@ -1,7 +1,118 @@
-use crate::apps::app_name;
+use pith_core::{AppCatalog, AppIds, app_name};
 
 const MIN_ID_DOTS: usize = 2;
-const SNAP_PREFIX: &str = "snap.";
+pub(crate) const SNAP_PREFIX: &str = "snap.";
+
+pub static APPS: AppCatalog = AppCatalog {
+    secure: &[
+        "1password",
+        "keepass",
+        "keepass2",
+        "keepassx",
+        "keepassxc",
+        "bitwarden",
+        "enpass",
+        "dashlane",
+        "lastpass",
+        "gcr-prompter",
+        "seahorse",
+        "pinentry",
+        "pinentry-curses",
+        "pinentry-emacs",
+        "pinentry-gnome3",
+        "pinentry-gtk",
+        "pinentry-gtk-2",
+        "pinentry-gtk2",
+        "pinentry-qt",
+        "pinentry-qt4",
+        "pinentry-qt5",
+        "pinentry-tty",
+        "ssh-askpass",
+        "ksshaskpass",
+        "lxqt-openssh-askpass",
+        "polkit-gnome-authentication-agent-1",
+        "polkit-kde-authentication-agent-1",
+        "polkit-mate-authentication-agent-1",
+        "lxqt-policykit-agent",
+        "xfce-polkit",
+        "hyprpolkitagent",
+        "swaylock",
+        "i3lock",
+        "hyprlock",
+        "gtklock",
+        "xsecurelock",
+        "xscreensaver",
+    ],
+    terminal: &[
+        "alacritty",
+        "contour",
+        "cool-retro-term",
+        "foot",
+        "footclient",
+        "ghostty",
+        "gnome-console",
+        "gnome-terminal-server",
+        "guake",
+        "kgx",
+        "kitty",
+        "konsole",
+        "lxterminal",
+        "mate-terminal",
+        "ptyxis",
+        "qterminal",
+        "rxvt",
+        "sakura",
+        "st",
+        "terminator",
+        "terminology",
+        "tilda",
+        "tilix",
+        "urxvt",
+        "uxterm",
+        "wezterm",
+        "wezterm-gui",
+        "xfce4-terminal",
+        "xterm",
+        "yakuake",
+    ],
+    editor: &[
+        "code",
+        "code-oss",
+        "codium",
+        "vscodium",
+        "cursor",
+        "windsurf",
+        "zed",
+        "zeditor",
+        "zed-editor",
+        "idea",
+        "pycharm",
+        "webstorm",
+        "clion",
+        "goland",
+        "rider",
+        "rubymine",
+        "phpstorm",
+        "datagrip",
+        "studio",
+    ],
+    aliases: ALIASES,
+    ids: Some(AppIds {
+        prefix: SNAP_PREFIX,
+        min_dots: MIN_ID_DOTS,
+    }),
+};
+
+const PASTE_ONLY: &[&str] = &[
+    "firefox",
+    "firefox-bin",
+    "firefox-esr",
+    "firefox.real",
+    "librewolf",
+    "thunderbird",
+    "thunderbird-bin",
+    "tor-browser",
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Entry {
@@ -197,11 +308,11 @@ fn runtime(exe: &str) -> Option<&'static Runtime> {
         .find(|runtime| runtime.name.eq_ignore_ascii_case(name))
 }
 
-pub fn is_runtime(exe: &str) -> bool {
+pub(crate) fn is_runtime(exe: &str) -> bool {
     runtime(exe).is_some()
 }
 
-pub fn entry_of<'a>(exe: &str, arguments: &'a [String]) -> Option<&'a str> {
+pub(crate) fn entry_of<'a>(exe: &str, arguments: &'a [String]) -> Option<&'a str> {
     let runtime = runtime(exe)?;
     let mut arguments = arguments.iter().map(String::as_str);
     while let Some(argument) = arguments.next() {
@@ -224,24 +335,12 @@ pub fn entry_of<'a>(exe: &str, arguments: &'a [String]) -> Option<&'a str> {
     None
 }
 
-pub fn is_generic_entry(stem: &str) -> bool {
+pub(crate) fn is_generic_entry(stem: &str) -> bool {
     GENERIC_ENTRIES
         .iter()
         .any(|generic| generic.eq_ignore_ascii_case(stem))
 }
 
-pub fn alias_of(id: &str) -> Option<&'static str> {
-    ALIASES
-        .iter()
-        .find(|(known, _)| known.eq_ignore_ascii_case(id))
-        .map(|(_, alias)| *alias)
-}
-
-pub fn is_unlisted_id(app: &str) -> bool {
-    let name = app_name(app);
-    (name.starts_with(SNAP_PREFIX) || name.matches('.').count() >= MIN_ID_DOTS)
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
-        && alias_of(name).is_none()
+pub(crate) fn inserts_by_paste(app: &str) -> bool {
+    PASTE_ONLY.iter().any(|name| APPS.same_app(name, app))
 }

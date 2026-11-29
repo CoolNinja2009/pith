@@ -4,9 +4,9 @@ use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use pith_core::{Config, ModelPreset, TrayCommand};
+use pith_core::{Config, ModelPreset, Observer, TrayCommand};
 use pith_infer::{Backend, Worker};
-use pith_windows::{Inbound, Inbox, InsertMode, Options, Reader, Source, Start, run};
+use pith_windows::{APPS, Inbound, Inbox, InsertMode, Options, Reader, Source, Start, run};
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
@@ -70,7 +70,7 @@ fn main() {
     TARGET.store(a.edit, Ordering::SeqCst);
     let config = Config {
         accept_race_ms: 0,
-        ..Config::default()
+        ..Config::with_apps(&APPS)
     };
     let (inbox, receiver) = Inbox::channel();
     let (ready_tx, ready_rx) = channel();
@@ -78,11 +78,7 @@ fn main() {
     let done_inbox = inbox.clone();
     let completions = Arc::new(Mutex::new(Vec::new()));
     let recorded = completions.clone();
-    let threads = config.resolved_threads(
-        std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(4),
-    );
+    let threads = config.resolved_threads(pith_core::available_cores());
     let context_tokens = config.context_tokens;
     let insert_lag_ms: u64 = std::env::var("PITH_E2E_INSERT_LAG_MS")
         .ok()
@@ -241,7 +237,7 @@ fn main() {
         tray: false,
         poll_ms: 50,
         config_path: None,
-        observer: Some(observer),
+        observer: Observer::new(observer),
         global_keys: false,
         data_dir: Some(data_dir),
         notice: None,

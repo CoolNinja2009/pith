@@ -1,6 +1,6 @@
-use pith_core::{init_log, log};
+use pith_core::{Observer, init_log, log};
 use pith_windows::{
-    BACKGROUND_FLAG, Inbound, Inbox, InsertMode, Options, Source, Start,
+    APPS, BACKGROUND_FLAG, Inbound, Inbox, InsertMode, Options, Source, Start,
     ensure_start_menu_shortcut, hardware, refresh_start_with_windows, reveal_running_instance, run,
     single_instance,
 };
@@ -22,7 +22,7 @@ fn start() -> Result<(), String> {
         takes_value: false,
     };
     let cli = Cli::parse(&args, &[&[background]])?;
-    let (config, config_error) = load_config(&paths.config, &cli)?;
+    let (config, config_error) = load_config(&paths.config, &cli, &APPS)?;
     if !single_instance(SINGLE_INSTANCE_NAME) {
         log("another instance is running, asking it to show its window");
         reveal_running_instance();
@@ -57,7 +57,7 @@ fn start() -> Result<(), String> {
         tray: true,
         poll_ms: POLL_MS,
         config_path: Some(paths.config.clone()),
-        observer: None,
+        observer: Observer::default(),
         global_keys: true,
         start,
         data_dir: Some(dirs.data_local_dir().to_path_buf()),

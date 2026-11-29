@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use pith_core::{Action, Config};
-use pith_windows::KeyAction;
+use pith_windows::{APPS, KeyAction};
 
 use crate::common::overlay_visible;
 use crate::harness::actions::{
@@ -112,12 +112,12 @@ pub(crate) fn pause_and_resume(rig: &mut Rig) {
     );
     rig.probe.set_config(&Config {
         enabled: false,
-        ..Config::default()
+        ..Config::with_apps(&APPS)
     });
     let paused = rig.read(field);
     rig.probe.set_config(&Config {
         enabled: true,
-        ..Config::default()
+        ..Config::with_apps(&APPS)
     });
     let resumed = rig.read(field);
     rig.check(

@@ -45,7 +45,7 @@ impl App {
             app: field.app.clone(),
         }));
         if let Some(field) = &snapshot {
-            self.shell.set_app(&field.app);
+            self.shell.standing.set_app(&field.app);
         }
         let config = self.engine.config();
         let usable = config.enabled

@@ -3,7 +3,7 @@ use std::path::Path;
 use super::stored::{patch, read, write_atomically};
 use super::{MAX_GHOST_OPACITY, MIN_GHOST_OPACITY};
 use crate::input::keybind::ensure_bindable;
-use crate::{Chord, Config, KeyAction, ModelPreset, TriggerMode};
+use crate::{AppCatalog, Chord, Config, KeyAction, ModelPreset, TriggerMode};
 
 pub const IDLE_UNLOAD_CHOICES: [u64; 4] = [60, 300, 900, 0];
 
@@ -171,9 +171,9 @@ impl Setting {
         Ok(self)
     }
 
-    pub fn persist(&self, path: &Path) -> Result<(), String> {
+    pub fn persist(&self, path: &Path, apps: &'static AppCatalog) -> Result<(), String> {
         let source = read(path)?.unwrap_or_default();
-        let before = Config::from_toml(&source)?;
+        let before = Config::from_toml(&source, apps)?;
         let mut after = before.clone();
         self.apply(&mut after);
         after.clone().validate()?;
@@ -227,7 +227,7 @@ mod tests {
         for level in Suggestions::ALL {
             let mut config = Config::default();
             level.apply(&mut config);
-            let reloaded = Config::from_toml(&config.to_toml()).unwrap();
+            let reloaded = Config::from_toml(&config.to_toml(), &AppCatalog::EMPTY).unwrap();
             assert_eq!(Suggestions::of(&reloaded), Some(level), "{level:?}");
         }
         assert_eq!(
@@ -240,7 +240,7 @@ mod tests {
         for length in Length::ALL {
             let mut config = Config::default();
             length.apply(&mut config);
-            let reloaded = Config::from_toml(&config.to_toml()).unwrap();
+            let reloaded = Config::from_toml(&config.to_toml(), &AppCatalog::EMPTY).unwrap();
             assert_eq!(Length::of(&reloaded), Some(length), "{length:?}");
             assert_eq!(Suggestions::of(&reloaded), Some(Suggestions::Normal));
         }
@@ -270,20 +270,25 @@ mod tests {
             let mut config = Config::default();
             Setting::GhostOpacity(asked).apply(&mut config);
             assert_eq!(config.ghost_opacity, stored, "{asked}");
-            assert!(Config::from_toml(&config.to_toml()).is_ok(), "{asked}");
+            assert!(
+                Config::from_toml(&config.to_toml(), &AppCatalog::EMPTY).is_ok(),
+                "{asked}"
+            );
         }
     }
 
     #[test]
     fn blocking_normalises_names_and_never_duplicates() {
-        let mut config = Config::default();
+        let mut config = Config {
+            apps: &crate::apps::TESTED,
+            ..Config::default()
+        };
         assert!(config.block_app(r"C:\Apps\Slack.EXE"));
         assert_eq!(config.blocked_apps, ["Slack"]);
         for again in ["slack", "Slack.exe", r"D:\x\SLACK.exe"] {
             assert!(!config.block_app(again), "{again}");
         }
-        let terminal = crate::apps::sample(crate::apps::Surface::Terminal);
-        for always in [terminal, "KeePass.exe", "Code"] {
+        for always in [crate::apps::TERMINAL, "KeePass.exe", "Code"] {
             assert!(!config.block_app(always), "{always}");
         }
         for empty in ["", "  ", ".exe", r"C:\dir\"] {
@@ -301,6 +306,7 @@ mod tests {
                 "SLACK.exe".into(),
                 "zoom".into(),
             ],
+            apps: &crate::apps::TESTED,
             ..Config::default()
         };
         assert!(config.unblock_app("Slack"));
@@ -309,9 +315,8 @@ mod tests {
         assert!(config.unblock_app("foo.bar"));
         assert!(!config.unblock_app("Foo"));
         assert_eq!(config.blocked_apps, ["zoom"]);
-        let terminal = crate::apps::sample(crate::apps::Surface::Terminal);
-        assert!(!config.unblock_app(terminal));
-        assert!(config.is_blocked(terminal));
+        assert!(!config.unblock_app(crate::apps::TERMINAL));
+        assert!(config.is_blocked(crate::apps::TERMINAL));
     }
 
     #[test]
@@ -325,7 +330,9 @@ mod tests {
         };
         write_atomically(&path, &config.to_toml()).unwrap();
         write_atomically(&path, &config.to_toml()).unwrap();
-        let loaded = Config::from_toml(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let loaded =
+            Config::from_toml(&std::fs::read_to_string(&path).unwrap(), &AppCatalog::EMPTY)
+                .unwrap();
         assert_eq!(loaded, config);
         let names: Vec<_> = std::fs::read_dir(path.parent().unwrap())
             .unwrap()
@@ -346,7 +353,11 @@ mod tests {
             "accept_keys = [\"Hyper+Tab\"]\n",
         ] {
             std::fs::write(&path, broken).unwrap();
-            assert!(Setting::Enabled(false).persist(&path).is_err());
+            assert!(
+                Setting::Enabled(false)
+                    .persist(&path, &AppCatalog::EMPTY)
+                    .is_err()
+            );
             assert_eq!(std::fs::read_to_string(&path).unwrap(), broken);
         }
         let _ = std::fs::remove_dir_all(&dir);
@@ -386,12 +397,18 @@ note = "kept"
         let path = dir.join("config.toml");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(&path, COMMENTED).unwrap();
-        Setting::Enabled(false).persist(&path).unwrap();
-        Setting::Suggestions(Suggestions::More)
-            .persist(&path)
+        Setting::Enabled(false)
+            .persist(&path, &AppCatalog::EMPTY)
             .unwrap();
-        Setting::Block("Slack".into()).persist(&path).unwrap();
-        Setting::Unblock("zoom".into()).persist(&path).unwrap();
+        Setting::Suggestions(Suggestions::More)
+            .persist(&path, &AppCatalog::EMPTY)
+            .unwrap();
+        Setting::Block("Slack".into())
+            .persist(&path, &AppCatalog::EMPTY)
+            .unwrap();
+        Setting::Unblock("zoom".into())
+            .persist(&path, &AppCatalog::EMPTY)
+            .unwrap();
         let text = stored(&path);
         for kept in [
             "# Pith settings, edited by hand",
@@ -416,7 +433,7 @@ note = "kept"
             "{text}"
         );
         assert!(text.contains("# video calls"), "{text}");
-        let config = Config::from_toml(&text).unwrap();
+        let config = Config::from_toml(&text, &AppCatalog::EMPTY).unwrap();
         assert_eq!(config.blocked_apps, ["Teams", "Slack"]);
         assert_eq!(config.max_words, 9);
         assert!(!config.enabled);
@@ -430,8 +447,12 @@ max_words = 6 # short ones
 ",
         )
         .unwrap();
-        Setting::Length(Length::Long).persist(&path).unwrap();
-        Setting::GhostOpacity(70).persist(&path).unwrap();
+        Setting::Length(Length::Long)
+            .persist(&path, &AppCatalog::EMPTY)
+            .unwrap();
+        Setting::GhostOpacity(70)
+            .persist(&path, &AppCatalog::EMPTY)
+            .unwrap();
         assert_eq!(
             stored(&path),
             "# mine
@@ -449,12 +470,20 @@ max_tokens = 27
         let path = dir.join("config.toml");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(&path, COMMENTED).unwrap();
-        Setting::Block("teams.exe".into()).persist(&path).unwrap();
-        Setting::Unblock("nothing".into()).persist(&path).unwrap();
-        Setting::Enabled(true).persist(&path).unwrap();
+        Setting::Block("teams.exe".into())
+            .persist(&path, &AppCatalog::EMPTY)
+            .unwrap();
+        Setting::Unblock("nothing".into())
+            .persist(&path, &AppCatalog::EMPTY)
+            .unwrap();
+        Setting::Enabled(true)
+            .persist(&path, &AppCatalog::EMPTY)
+            .unwrap();
         assert_eq!(stored(&path), COMMENTED);
         let sparse = dir.join("sparse.toml");
-        Setting::Enabled(false).persist(&sparse).unwrap();
+        Setting::Enabled(false)
+            .persist(&sparse, &AppCatalog::EMPTY)
+            .unwrap();
         assert_eq!(stored(&sparse).trim(), "enabled = false");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -466,10 +495,12 @@ max_tokens = 27
         std::fs::create_dir_all(&dir).unwrap();
         let source = "accept_keys = [\"ctrl + j\"] # mine\nforce_trigger_key = \"f9\"\n";
         std::fs::write(&path, source).unwrap();
-        Setting::Enabled(false).persist(&path).unwrap();
+        Setting::Enabled(false)
+            .persist(&path, &AppCatalog::EMPTY)
+            .unwrap();
         let text = stored(&path);
         assert!(text.contains(source), "{text}");
-        let config = Config::from_toml(&text).unwrap();
+        let config = Config::from_toml(&text, &AppCatalog::EMPTY).unwrap();
         assert_eq!(config.accept_keys, [Chord::parse("Ctrl+J").unwrap()]);
         assert_eq!(config.force_trigger_key, Chord::parse("F9").unwrap());
         let _ = std::fs::remove_dir_all(&dir);

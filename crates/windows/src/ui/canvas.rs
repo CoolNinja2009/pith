@@ -117,6 +117,10 @@ fn resources() -> Option<Resources> {
     })
 }
 
+pub fn release_resources() {
+    RESOURCES.with(|cell| cell.borrow_mut().take());
+}
+
 pub fn family_name(typeface: Typeface) -> Vec<u16> {
     resources()
         .map(|resources| unsafe { resources.family(typeface).as_wide().to_vec() })
