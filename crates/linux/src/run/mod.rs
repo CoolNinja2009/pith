@@ -9,14 +9,10 @@ mod timers;
 use std::fmt;
 use std::io;
 use std::path::PathBuf;
-#[cfg(feature = "e2e")]
-use std::sync::mpsc::Sender;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Instant;
 
-#[cfg(feature = "e2e")]
-use pith_core::Action;
-use pith_core::{Config, Engine, ModelPreset, Preferences, StyleStore, log};
+use pith_core::{Config, Engine, ModelPreset, Observer, Preferences, StyleStore, log};
 use pith_infer::Worker;
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
@@ -37,13 +33,10 @@ use timers::{Due, Timers};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InsertPolicy {
     Auto,
-    #[cfg(feature = "e2e")]
     Accessibility,
-    #[cfg(feature = "e2e")]
     Clipboard,
 }
 
-#[cfg(feature = "e2e")]
 impl InsertPolicy {
     fn via_accessibility(self) -> bool {
         self != Self::Clipboard
@@ -51,17 +44,6 @@ impl InsertPolicy {
 
     fn falls_back(self) -> bool {
         self == Self::Auto
-    }
-}
-
-#[cfg(not(feature = "e2e"))]
-impl InsertPolicy {
-    fn via_accessibility(self) -> bool {
-        true
-    }
-
-    fn falls_back(self) -> bool {
-        true
     }
 }
 
@@ -79,10 +61,8 @@ pub struct Options {
     pub start: Start,
     pub notice: Option<String>,
     pub autostart: Option<Autostart>,
-    #[cfg(feature = "e2e")]
     pub insert: InsertPolicy,
-    #[cfg(feature = "e2e")]
-    pub observer: Option<Sender<Action>>,
+    pub observer: Observer,
 }
 
 impl Options {
@@ -95,10 +75,8 @@ impl Options {
             start: Start::Tray,
             notice: None,
             autostart: None,
-            #[cfg(feature = "e2e")]
             insert: InsertPolicy::Auto,
-            #[cfg(feature = "e2e")]
-            observer: None,
+            observer: Observer::default(),
         }
     }
 }
@@ -265,10 +243,7 @@ pub fn run(
         options.recommended,
         false,
     );
-    #[cfg(feature = "e2e")]
     let effects = Effects::new(options.insert, options.observer, clipboard);
-    #[cfg(not(feature = "e2e"))]
-    let effects = Effects::new(InsertPolicy::Auto, clipboard);
     let mut app = App {
         engine: Engine::new(prefs.effective()),
         prefs,
