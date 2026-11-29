@@ -17,7 +17,7 @@ mod theme;
 mod widgets;
 mod window;
 
-pub use canvas::{Align, Canvas, Text, measure, paint};
+pub use canvas::{Align, Canvas, Text, measure, paint, release_resources};
 pub use chrome::{apply as apply_chrome, frame_size};
 pub use control::{
     BUTTON_HEIGHT, ChipState, FOCUS_MARGIN, Look, Parent, SLIDER_WIDTH, Seam, Surface,
