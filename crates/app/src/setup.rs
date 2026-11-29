@@ -6,11 +6,13 @@ use pith_infer::{Stage, Worker, resolve_backend};
 
 const MODEL_FLAG: &str = "--model";
 const THREADS_FLAG: &str = "--threads";
+const ONBOARDED_MARKER: &str = "onboarded";
 
 pub struct Paths {
     pub config: PathBuf,
     pub models: PathBuf,
     pub log: PathBuf,
+    pub onboarded: PathBuf,
 }
 
 pub fn directories() -> Result<ProjectDirs, String> {
@@ -23,6 +25,7 @@ impl Paths {
             config: dirs.config_dir().join("config.toml"),
             models: dirs.data_local_dir().join("models"),
             log: dirs.data_local_dir().join("pith.log"),
+            onboarded: dirs.data_local_dir().join(ONBOARDED_MARKER),
         }
     }
 }
@@ -35,7 +38,6 @@ pub struct Extra {
 pub struct Cli {
     pub model: Option<PathBuf>,
     pub threads: Option<usize>,
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     extras: Vec<(&'static str, Option<String>)>,
 }
 
@@ -80,7 +82,6 @@ impl Cli {
         Ok(cli)
     }
 
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn has(&self, name: &str) -> bool {
         self.extras.iter().any(|(known, _)| *known == name)
     }

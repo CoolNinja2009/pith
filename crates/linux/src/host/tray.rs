@@ -4,8 +4,8 @@ use ksni::blocking::{Handle, TrayMethods};
 use ksni::menu::{CheckmarkItem, StandardItem};
 use ksni::{Icon, MenuItem, ToolTip};
 use pith_core::{
-    Look, PAUSED_GREY, PauseSpan, QUIT_LABEL, RESUME_LABEL, Scheme, TRAY_FILL, TrayCommand,
-    TrayView, auto_paused_label, log, menu_line, render_mark,
+    Look, PAUSED_GREY, PauseSpan, QUIT_LABEL, RESUME_LABEL, Scheme, TrayCommand, TrayView,
+    auto_paused_label, log, menu_line, render_mark,
 };
 
 use super::autostart::Autostart;
@@ -43,15 +43,10 @@ fn label(text: &str) -> String {
 }
 
 fn icon(size: u32, active: bool) -> Icon {
-    let colors = if active {
-        [Scheme::DARK.accent; 3]
+    let look = if active {
+        Look::bare(Scheme::DARK.accent, PAUSED_GREY)
     } else {
-        [PAUSED_GREY; 3]
-    };
-    let look = Look {
-        plate: None,
-        colors,
-        fill: TRAY_FILL,
+        Look::bare(PAUSED_GREY, PAUSED_GREY)
     };
     let rgba = render_mark(size, &look);
     let data = rgba

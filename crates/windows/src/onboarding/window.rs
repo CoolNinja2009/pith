@@ -5,7 +5,7 @@ use windows::Win32::Graphics::Gdi::{
     BeginPaint, DeleteObject, EndPaint, HDC, HFONT, PAINTSTRUCT, RDW_ALLCHILDREN, RDW_INVALIDATE,
     RedrawWindow,
 };
-use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
+use windows::Win32::System::LibraryLoader::LoadLibraryW;
 use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
 use windows::Win32::UI::Controls::RichEdit::{
     CFM_COLOR, CHARFORMAT2W, CHARFORMATW, EM_SETBKGNDCOLOR, EM_SETCHARFORMAT, SCF_ALL, SCF_DEFAULT,
@@ -42,14 +42,6 @@ pub fn release_font() {
             let _ = DeleteObject(font.into());
         }
     }
-}
-
-fn client(window: HWND) -> RECT {
-    let mut area = RECT::default();
-    unsafe {
-        let _ = GetClientRect(window, &mut area);
-    }
-    area
 }
 
 fn place(window: HWND, id: usize, bounds: RECT, visible: bool) {
@@ -163,28 +155,16 @@ fn retheme(window: HWND) {
 }
 
 fn dpi_changed(window: HWND, wparam: WPARAM, lparam: LPARAM) {
-    let dpi = (wparam.0 & 0xFFFF) as u32;
-    update(|model| model.scale = Scale(dpi.max(BASE_DPI)));
+    update(|model| model.scale = ui::dpi_scale(wparam));
     read(|model| style_practice(window, model));
     relayout(window);
-    let suggested = unsafe { *(lparam.0 as *const RECT) };
-    unsafe {
-        let _ = SetWindowPos(
-            window,
-            None,
-            suggested.left,
-            suggested.top,
-            0,
-            0,
-            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-        );
-    }
+    ui::follow_suggested_position(window, lparam);
 }
 
 fn paint_client(window: HWND, hdc: HDC) {
     read(|model| {
         let layout = build(model);
-        ui::paint(hdc, client(window), model.scale, |canvas| {
+        ui::paint(hdc, ui::client_rect(window), model.scale, |canvas| {
             paint_page(canvas, model, &layout);
         });
     });
@@ -239,17 +219,11 @@ unsafe extern "system" fn procedure(
 }
 
 fn register(instance: HINSTANCE) -> windows::core::Result<()> {
-    let class = WNDCLASSW {
-        lpfnWndProc: Some(procedure),
-        hInstance: instance,
+    ui::register_class(&WNDCLASSW {
         hIcon: ui::app_icon(instance),
-        lpszClassName: CLASS,
-        hCursor: unsafe { LoadCursorW(None, IDC_ARROW)? },
-        ..Default::default()
-    };
-    unsafe {
-        RegisterClassW(&class);
-    }
+        hCursor: ui::arrow_cursor()?,
+        ..ui::window_class(Some(procedure), instance, CLASS)
+    });
     Ok(())
 }
 
@@ -271,7 +245,7 @@ fn center(window: HWND, layout: &Layout, scale: Scale) {
 pub fn create(promise: String) -> windows::core::Result<Controls> {
     unsafe {
         let _ = LoadLibraryW(w!("Msftedit.dll"));
-        let instance: HINSTANCE = GetModuleHandleW(None)?.into();
+        let instance = ui::instance()?;
         register(instance)?;
         let window = CreateWindowExW(
             WINDOW_EX_STYLE(0),

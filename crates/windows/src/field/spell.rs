@@ -16,7 +16,7 @@ use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 use windows::core::{PCWSTR, PWSTR};
 
 use crate::field::language::input_language;
-use crate::system::util::wide;
+use crate::system::wide::wide;
 
 const WARM_UP_WORD: &str = "the";
 const FACTORY_RETRY_AFTER: Duration = Duration::from_secs(30);

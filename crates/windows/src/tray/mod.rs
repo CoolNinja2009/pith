@@ -1,5 +1,3 @@
-pub mod brand;
-
 use std::cell::RefCell;
 
 use pith_core::{
@@ -16,8 +14,7 @@ use windows::Win32::UI::Shell::{
 
 use crate::system::appearance::Appearance;
 use crate::system::update::Update;
-use crate::text::reach::tooltip;
-use crate::ui::Taskbar;
+use crate::ui::{Taskbar, brand};
 
 pub const POWER_TOOLTIP: &str = "Pith \u{b7} paused while battery saver is on";
 
@@ -111,7 +108,7 @@ impl Tray {
         menu.append(&update).ok()?;
         menu.append(&PredefinedMenuItem::separator()).ok()?;
         menu.append(&quit).ok()?;
-        let resting_tooltip = tooltip(reach);
+        let resting_tooltip = reach.tooltip();
         let icon = TrayIconBuilder::new()
             .with_menu(Box::new(menu.clone()))
             .with_menu_on_left_click(false)

@@ -5,8 +5,8 @@ use super::App;
 use crate::settings::{UiEvent, take_events};
 use crate::system::registry;
 use crate::system::rival;
+use crate::system::shell::{open_path, open_target};
 use crate::system::update::Update;
-use crate::system::util::{open_path, open_target};
 use crate::tray::TrayEvent;
 
 impl App {

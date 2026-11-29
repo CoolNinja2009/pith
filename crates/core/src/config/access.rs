@@ -1,0 +1,88 @@
+use super::Config;
+use super::setting::Setting;
+use crate::apps::hosts::is_unlisted_id;
+use crate::apps::{Access, Surface, app_name, editor, same_app, surface};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AppChoice {
+    pub setting: Setting,
+    pub off_by_default: bool,
+}
+
+impl Config {
+    pub fn access(&self, app: &str) -> Access {
+        if app_name(app).is_empty() {
+            return Access::Off;
+        }
+        let listed = |apps: &[String]| apps.iter().any(|listed| same_app(listed, app));
+        match surface(app).map(|(surface, _)| surface) {
+            Some(Surface::Secure | Surface::Terminal) => Access::Off,
+            _ if listed(&self.blocked_apps) => Access::Off,
+            Some(Surface::Editor) if listed(&self.allowed_apps) => Access::OptedIn,
+            Some(Surface::Editor) => Access::OffByDefault,
+            None if is_unlisted_id(app) && listed(&self.allowed_apps) => Access::OptedIn,
+            None if is_unlisted_id(app) => Access::OffByDefault,
+            None => Access::On,
+        }
+    }
+
+    pub fn is_blocked(&self, app: &str) -> bool {
+        self.access(app).is_blocked()
+    }
+
+    pub fn app_choice(&self, app: &str) -> Option<AppChoice> {
+        match self.access(app) {
+            Access::On | Access::OptedIn => Some(AppChoice {
+                setting: Setting::Block(app.to_string()),
+                off_by_default: false,
+            }),
+            Access::OffByDefault => Some(AppChoice {
+                setting: Setting::Allow(app.to_string()),
+                off_by_default: true,
+            }),
+            Access::Off => None,
+        }
+    }
+
+    pub fn switch_app(&self, app: &str) -> Option<Setting> {
+        self.app_choice(app)
+            .map(|choice| choice.setting)
+            .or_else(|| {
+                self.blocked_apps
+                    .iter()
+                    .any(|blocked| same_app(blocked, app))
+                    .then(|| Setting::Unblock(app.to_string()))
+            })
+    }
+
+    pub fn block_app(&mut self, app: &str) -> bool {
+        match self.access(app) {
+            Access::On => {
+                self.blocked_apps.push(app_name(app).to_string());
+                true
+            }
+            Access::OptedIn => self.disallow_app(app),
+            Access::OffByDefault | Access::Off => false,
+        }
+    }
+
+    pub fn unblock_app(&mut self, app: &str) -> bool {
+        let before = self.blocked_apps.len();
+        self.blocked_apps.retain(|blocked| !same_app(blocked, app));
+        self.blocked_apps.len() != before
+    }
+
+    pub fn allow_app(&mut self, app: &str) -> bool {
+        let Some(editor) = editor(app).filter(|_| self.access(app) == Access::OffByDefault) else {
+            return false;
+        };
+        self.allowed_apps.push(editor.to_string());
+        true
+    }
+
+    pub fn disallow_app(&mut self, app: &str) -> bool {
+        let before = self.allowed_apps.len();
+        self.allowed_apps.retain(|allowed| !same_app(allowed, app));
+        self.allowed_apps.len() != before
+    }
+}

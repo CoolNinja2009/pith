@@ -1,4 +1,4 @@
-use crate::config::app_name;
+use crate::apps::app_name;
 
 const MIN_ID_DOTS: usize = 2;
 const SNAP_PREFIX: &str = "snap.";

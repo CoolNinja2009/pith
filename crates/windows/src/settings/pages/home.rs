@@ -1,6 +1,6 @@
 use pith_core::{
     Access, Counts, ForegroundApp, HISTORY_DAYS, KeyAction, Pause, PauseSpan, RESUME_LABEL,
-    Setting, TrayCommand,
+    Setting, TrayCommand, duration,
 };
 
 use super::super::action::Action;
@@ -11,8 +11,7 @@ use super::super::{StatsView, UiEvent};
 use super::shortcuts::describe;
 use super::{backend_name, switch};
 use crate::system::rival::Rival;
-use crate::text::format::{duration, number};
-use crate::text::reach;
+use crate::text::format::number;
 use crate::ui::Tone;
 
 fn command(command: TrayCommand) -> Action {
@@ -184,5 +183,5 @@ pub fn build(model: &Model, sheet: &mut Sheet) {
     sheet.heading("Keys");
     sheet.card(key_rows(model));
     activity(model, sheet);
-    sheet.note(&reach::footer(&model.config.reach()), Voice::Quiet);
+    sheet.note(&model.config.reach().footer(), Voice::Quiet);
 }

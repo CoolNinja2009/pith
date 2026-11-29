@@ -18,7 +18,6 @@ use crate::system::registry::{apps_use_dark_theme, system_uses_dark_theme};
 
 const SHADOW_ALPHA_LIGHT: u32 = 18;
 const SHADOW_ALPHA_DARK: u32 = 110;
-pub const INK: Rgb = Rgb(0x1C1814);
 pub fn d2d(color: Rgb) -> D2D1_COLOR_F {
     let [r, g, b] = color.unit_channels();
     D2D1_COLOR_F { r, g, b, a: 1.0 }
@@ -83,7 +82,6 @@ pub struct Palette {
     pub well: Rgb,
     pub knob: Rgb,
     pub accent: Accent,
-    pub mark_caret: Rgb,
     pub danger: Rgb,
     pub success: Rgb,
 }
@@ -107,7 +105,6 @@ impl Palette {
             well: Scheme::LIGHT.stroke,
             knob: Rgb::WHITE,
             accent: Accent::LIGHT,
-            mark_caret: Scheme::LIGHT.accent,
             danger: Rgb(0xDC2626),
             success: Rgb(0x059669),
         }
@@ -131,7 +128,6 @@ impl Palette {
             well: Rgb(0x202020),
             knob: Rgb::WHITE,
             accent: Accent::DARK,
-            mark_caret: Scheme::DARK.accent,
             danger: Rgb(0xF87171),
             success: Rgb(0x34D399),
         }
@@ -158,7 +154,6 @@ impl Palette {
             selected: accent.base,
             well: face,
             knob: text,
-            mark_caret: accent.base,
             accent,
             danger: text,
             success: text,

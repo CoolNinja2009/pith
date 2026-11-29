@@ -1,4 +1,4 @@
-use pith_core::{Config, KeyAction, ModelPreset};
+use pith_core::{Config, KeyAction, ModelPreset, available_cores};
 
 use super::layout::{Class, Layout};
 use super::page::Page;
@@ -67,7 +67,7 @@ impl Model {
             config: config.clone(),
             overview: overview.clone(),
             recommended,
-            cores: std::thread::available_parallelism().map_or(1, |cores| cores.get()),
+            cores: available_cores(),
             page: Page::Home,
             scroll: 0,
             room: 0,

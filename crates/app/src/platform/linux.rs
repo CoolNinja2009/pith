@@ -22,7 +22,6 @@ const FLAGS: &[Extra] = &[
         takes_value: false,
     },
 ];
-const ONBOARDED_MARKER: &str = "onboarded";
 const WAYLAND_MESSAGE: &str =
     "Pith needs an X11 session and this is a Wayland session. See the Linux section of the README.";
 
@@ -65,13 +64,12 @@ fn start() -> Result<(), String> {
     hooks::apply(&cli, &mut options)?;
     options.notice = notice;
     options.autostart = autostart(&cli);
-    let onboarded = dirs.data_local_dir().join(ONBOARDED_MARKER);
     options.start = if cli.has(OPEN_SETTINGS) {
         Start::Home
-    } else if onboarded.exists() {
+    } else if paths.onboarded.exists() {
         Start::Tray
     } else {
-        Start::Welcome(onboarded)
+        Start::Welcome(paths.onboarded.clone())
     };
     let events = inbox.clone();
     let worker = spawn_worker(&config, recommended, paths.models.clone(), move |message| {

@@ -1,7 +1,6 @@
-use crate::{
-    Flow, Label, Line, Placement, Rect, Scale, TextStyle, anchor_pill, fits, flow_bounds, is_rtl,
-    layout, lines_that_fit,
-};
+use super::layout::{Line, fits, flow_bounds};
+use super::placement::anchor_pill;
+use crate::{Flow, Label, Placement, Rect, Scale, TextStyle, is_rtl, layout, lines_that_fit};
 
 pub const PILL_FONT_PX: f32 = 14.0;
 pub const KEYCAP_FONT_PX: f32 = 12.0;

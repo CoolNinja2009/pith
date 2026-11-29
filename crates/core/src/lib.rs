@@ -11,52 +11,48 @@ mod text;
 mod types;
 
 pub use apps::hosts::{entry_of, is_generic_entry, is_runtime, is_unlisted_id};
-pub use apps::{Access, inserts_by_paste, same_app};
-pub use config::preset::{Hardware, ModelPreset};
+pub use apps::{Access, app_name, inserts_by_paste, same_app};
+pub use config::preset::{Hardware, ModelPreset, available_cores};
 pub use config::reach::Reach;
 pub use config::setting::{
-    AppChoice, Backend, IDLE_UNLOAD_CHOICES, Length, Setting, Suggestions, clamp_opacity,
-    thread_choices,
+    Backend, IDLE_UNLOAD_CHOICES, Length, Setting, Suggestions, thread_choices,
 };
-pub use config::{Config, Keymap, MAX_GHOST_OPACITY, MIN_GHOST_OPACITY, TriggerMode, app_name};
+pub use config::{Config, Keymap, MAX_GHOST_OPACITY, MIN_GHOST_OPACITY, TriggerMode};
 pub use context::budget::estimate_tokens;
 pub use context::field::{AFTER_CHARS, FieldParts, Surrounding, is_redacted};
-pub use context::nearby::{CueKind, Nearby, NearbyCache, RawCue, WALK, WalkLimits};
-pub use context::policy::{SkipReason, check, check_forced};
+pub use context::nearby::{CueKind, Nearby, NearbyCache, RawCue, WALK};
+pub use context::policy::{SkipReason, check};
 pub use context::prompt::{CompletionRequest, build, suggestion};
 pub use engine::{Action, Engine, Event, SelectOutcome};
 pub use input::chord::{Chord, Key};
 pub use input::keys::{Binding, KeyAction, Keys, Press, PressQueue, Registrar};
-pub use log::{init_log, log};
+pub use log::{init_log, log, log_completion};
 pub use render::color::{CHANNEL_MAX, Rgb, argb};
 pub use render::emphasis::Emphasis;
-pub use render::ink::{Ink, blend, ink, median_by_luminance, next_word_alpha, opacity_alpha};
-pub use render::layout::{
-    Flow, Line, fits, flow_bounds, is_rtl, layout, lines_that_fit, strong_span,
-};
-pub use render::mark::{Look, MARK_WIDTH, PAUSED_GREY, TRAY_FILL, render_mark, trail_colors};
-pub use render::placement::{Placement, anchor_pill, place};
+pub use render::ink::{blend, ink, median_by_luminance, next_word_alpha};
+pub use render::layout::{Flow, is_rtl, layout, lines_that_fit, strong_span};
+pub use render::mark::{Geometry, Look, MARK_GRID, PAUSED_GREY, Ring, RoundedRect, render_mark};
+pub use render::placement::{Placement, place};
 pub use render::scale::{BASE_DPI, Scale};
 pub use render::scene::{
     Form, KEYCAP_FONT_PX, KeycapLabel, PILL_ELEVATION, PILL_FONT_PX, Placed, Point, Size, Surface,
     fit_cuts, inline_anchor, inline_font_px, keycap_label_origin,
 };
 pub use render::shading::{Pill, PillStyle, Scheme, Shading};
-pub use session::pause::{Pause, PauseSpan, Pauses, clock_after};
+pub use session::copy::duration;
+pub use session::pause::{Pause, PauseSpan, Pauses};
 pub use session::preferences::Preferences;
 pub use session::stats::{Counts, Day, HISTORY_DAYS, Ledger, Stats};
-pub use session::status::{Model, Status, skip_label};
+pub use session::status::{Model, Status};
 pub use session::tray::{
     ForegroundApp, QUIT_LABEL, RESUME_LABEL, TrayCommand, TrayView, auto_paused_label, menu_line,
 };
-pub use style::{
-    PlainVault, Primer, STYLE_TOKENS, Sample, Sentence, StyleMemory, StyleStore, Vault,
-};
+pub use style::{PlainVault, Primer, Sample, Sentence, StyleMemory, StyleStore, Vault};
 pub use text::suffix::{After, Suffix};
 pub use text::typo::{Correction, Label, Spelling};
 pub use text::{
-    LINE_BREAKS, SentenceEnd, clean_completion, continue_window, ends_spaced_word, exceeds_words,
-    next_word, sentence_end, split_partial, tail_chars,
+    LINE_BREAKS, SentenceEnd, clean_completion, exceeds_words, next_word, sentence_end,
+    split_partial, tail_chars,
 };
 pub use types::{Completion, Drawn, FieldSnapshot, Rect, StopReason, TextStyle, average_logprob};
 

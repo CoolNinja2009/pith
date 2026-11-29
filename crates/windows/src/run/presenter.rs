@@ -1,42 +1,26 @@
-use std::time::Duration;
-
-use pith_core::{
-    Config, Counts, Day, ForegroundApp, Ledger, Model, Preferences, SkipReason, TrayView, log,
-};
-use windows::Win32::UI::WindowsAndMessaging::*;
+use pith_core::{Config, Counts, ForegroundApp, Model, Preferences, SkipReason, TrayView, log};
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::WindowsAndMessaging::{IsDialogMessageW, MSG};
 use windows::core::w;
 
+use super::stats::Records;
 use super::{App, Options, Start};
 use crate::field::foreground::Foreground;
 use crate::onboarding::{Event as OnboardingEvent, Onboarding, Outcome};
-use crate::settings::{Overview, SettingsWindow, StatsView, StyleLine};
+use crate::settings::{Overview, SettingsWindow, StyleLine};
 use crate::system::appearance::Appearance;
 use crate::system::registry;
 use crate::system::rival;
 use crate::system::update::Update;
-use crate::system::util::local_time;
 use crate::tray::{Tray, TrayEvent, TrayFace};
-
-const STATS_FILE: &str = "stats.toml";
-const STATS_FLUSH: Duration = Duration::from_secs(60);
-
-fn today() -> Day {
-    let now = local_time();
-    Day::from_ymd(now.wYear, now.wMonth as u8, now.wDay as u8)
-}
-
-fn log_unsaved_stats(result: Result<(), String>) {
-    if let Err(error) = result {
-        log(&format!("stats not saved: {error}"));
-    }
-}
+use crate::ui::confirm_warning;
 
 pub struct Presenter {
     tray: Option<Tray>,
     settings: Option<SettingsWindow>,
     onboarding: Option<Onboarding>,
     foreground: Foreground,
-    ledger: Ledger,
+    records: Records,
     model: Model,
     skip: Option<SkipReason>,
     notice: Option<String>,
@@ -58,18 +42,12 @@ impl Presenter {
                 .ok(),
             Start::Tray | Start::Home => None,
         };
-        let mut ledger = Ledger::new(options.data_dir.as_ref().map(|dir| dir.join(STATS_FILE)));
-        if let Err(error) = ledger.load() {
-            log(&format!(
-                "stats not loaded, not saving them this session: {error}"
-            ));
-        }
         Self {
             tray,
             settings: None,
             onboarding,
             foreground: Foreground::default(),
-            ledger,
+            records: Records::open(options.data_dir.as_deref()),
             model: Model::Loading,
             skip: None,
             notice: options.notice.clone(),
@@ -88,7 +66,7 @@ impl Presenter {
     }
 
     pub fn recorded(&self) -> Counts {
-        self.ledger.stats().total()
+        self.records.total()
     }
 
     pub fn set_appearance(&mut self, appearance: Appearance, prefs: &Preferences) {
@@ -194,20 +172,10 @@ impl Presenter {
         self.foreground.app().map(|name| prefs.foreground_app(name))
     }
 
-    fn stats_view(&self) -> StatsView {
-        let stats = self.ledger.stats();
-        let day = today();
-        StatsView {
-            today: stats.today(day),
-            total: stats.total(),
-            days: stats.recent_words(day),
-        }
-    }
-
     fn overview(&self, prefs: &Preferences, app: Option<ForegroundApp>) -> Overview {
         Overview {
             status: self.status_line(prefs),
-            stats: self.stats_view(),
+            stats: self.records.view(),
             pause: prefs.shown_pause(),
             app,
             start_with_windows: registry::start_with_windows(),
@@ -216,19 +184,19 @@ impl Presenter {
     }
 
     pub fn record_stats(&mut self, counts: Counts, prefs: &Preferences) {
-        if self.ledger.record(counts, today()) {
+        if self.records.record(counts) {
             self.refresh_settings(prefs);
         }
-        log_unsaved_stats(self.ledger.flush_every(STATS_FLUSH));
+        self.records.flush_due();
     }
 
     pub fn reset_stats(&mut self, prefs: &Preferences) {
-        log_unsaved_stats(self.ledger.reset());
+        self.records.reset();
         self.refresh_settings(prefs);
     }
 
     pub fn flush_stats(&mut self) {
-        log_unsaved_stats(self.ledger.flush());
+        self.records.flush();
     }
 
     pub fn open_settings(&mut self, prefs: &Preferences) {
@@ -255,47 +223,31 @@ impl Presenter {
         self.settings = None;
     }
 
+    fn settings_owner(&self) -> Option<HWND> {
+        self.settings.as_ref().map(SettingsWindow::hwnd)
+    }
+
     pub fn confirm_delete(&self) -> bool {
-        let owner = self.settings.as_ref().map(SettingsWindow::hwnd);
-        let answer = unsafe {
-            MessageBoxW(
-                owner,
-                w!(
-                    "Delete the downloaded model and the local data of Pith from this PC, then close Pith? Your settings are kept. The model downloads again the next time Pith starts."
-                ),
-                w!("Delete model and data"),
-                MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
-            )
-        };
-        answer == IDYES
+        confirm_warning(
+            self.settings_owner(),
+            w!("Delete model and data"),
+            w!(
+                "Delete the downloaded model and the local data of Pith from this PC, then close Pith? Your settings are kept. The model downloads again the next time Pith starts."
+            ),
+        )
     }
 
     pub fn confirm_forget_style(&self) -> bool {
-        let owner = self.settings.as_ref().map(SettingsWindow::hwnd);
-        let answer = unsafe {
-            MessageBoxW(
-                owner,
-                w!("Forget every sentence Pith learned from you? This cannot be undone."),
-                w!("Forget my style"),
-                MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
-            )
-        };
-        answer == IDYES
+        confirm_warning(
+            self.settings_owner(),
+            w!("Forget my style"),
+            w!("Forget every sentence Pith learned from you? This cannot be undone."),
+        )
     }
 }
 
 impl App {
     pub(super) fn refresh(&self) {
         self.presenter.refresh(&self.prefs);
-    }
-
-    pub(super) fn collect_stats(&mut self) {
-        let counts = self.engine.take_counts();
-        self.presenter.record_stats(counts, &self.prefs);
-    }
-
-    pub(super) fn reset_stats(&mut self) {
-        self.engine.take_counts();
-        self.presenter.reset_stats(&self.prefs);
     }
 }

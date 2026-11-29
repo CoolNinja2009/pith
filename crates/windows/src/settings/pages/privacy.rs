@@ -5,7 +5,6 @@ use super::super::action::Action;
 use super::super::layout::{Item, Row, Sheet};
 use super::super::model::Model;
 use super::switch;
-use crate::text::reach;
 use crate::ui::Tone;
 
 const OPEN: (&str, Tone) = ("Open", Tone::Standard);
@@ -28,7 +27,7 @@ pub(super) fn event_row(
 pub fn build(model: &Model, sheet: &mut Sheet) {
     sheet.heading("Privacy");
     sheet.card(vec![
-        Row::titled("Where your text goes").caption(&reach::footer(&model.config.reach())),
+        Row::titled("Where your text goes").caption(&model.config.reach().footer()),
         Row::titled("What Pith reads").caption(READS),
         Row::titled("Use nearby text")
             .caption(NEARBY)

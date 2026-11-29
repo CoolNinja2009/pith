@@ -140,14 +140,15 @@ impl Overlay {
             font.line_height(),
             &measure,
         );
-        let shading = match form {
-            Form::Ghost(_) => Shading::inline(*color, self.background, self.opacity),
-            Form::UnderCaret(_) | Form::UnderField(_) => Shading::pill(
-                PillStyle::of(Scheme::over(self.background)),
-                placed,
-                monitor.scale,
-            ),
-        };
+        let shading = Shading::for_form(
+            *form,
+            *color,
+            self.background,
+            self.opacity,
+            PillStyle::of(Scheme::over(self.background)),
+            placed,
+            monitor.scale,
+        );
         let pixels = render(
             &self.typesetter,
             &Subject {
