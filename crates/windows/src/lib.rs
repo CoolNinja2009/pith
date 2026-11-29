@@ -35,4 +35,4 @@ pub use system::shortcut::ensure_start_menu_shortcut;
 pub use system::vault::DpapiVault;
 pub use ui::brand;
 #[doc(hidden)]
-pub use ui::{Taskbar, force_dark_theme};
+pub use ui::{Taskbar, force_dark_theme, release_resources};

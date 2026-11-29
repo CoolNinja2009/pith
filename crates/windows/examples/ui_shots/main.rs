@@ -1,5 +1,5 @@
 use pith_core::{Rgb, Scheme};
-use pith_windows::{OnboardingEvent, force_dark_theme};
+use pith_windows::{OnboardingEvent, force_dark_theme, release_resources};
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
@@ -80,4 +80,5 @@ fn main() {
             fallback,
         );
     }
+    release_resources();
 }

@@ -26,6 +26,7 @@ use crate::overlay::Overlay;
 use crate::system::appearance::Appearance;
 use crate::system::erase::erase;
 use crate::system::power;
+use crate::ui::release_resources;
 
 use effects::Effects;
 pub use inbox::{Inbound, Inbox};
@@ -254,5 +255,6 @@ pub fn run(
     }
     app.pump();
     app.shutdown();
+    release_resources();
     Ok(())
 }

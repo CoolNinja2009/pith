@@ -117,6 +117,10 @@ fn resources() -> Option<Resources> {
     })
 }
 
+pub fn release_resources() {
+    RESOURCES.with(|cell| cell.borrow_mut().take());
+}
+
 pub fn family_name(typeface: Typeface) -> Vec<u16> {
     resources()
         .map(|resources| unsafe { resources.family(typeface).as_wide().to_vec() })
@@ -388,5 +392,24 @@ pub fn paint(hdc: HDC, bounds: RECT, scale: Scale, draw: impl FnOnce(&Canvas)) {
         if target.EndDraw(None, None).is_ok() {
             buffer.copy_to(hdc, (bounds.left, bounds.top));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn loaded() -> bool {
+        RESOURCES.with(|cell| cell.borrow().is_some())
+    }
+
+    #[test]
+    fn release_drops_the_resources_and_painting_creates_them_again() {
+        assert!(!family_name(Typeface::Sans).is_empty());
+        assert!(loaded());
+        release_resources();
+        assert!(!loaded());
+        release_resources();
+        assert!(!family_name(Typeface::Sans).is_empty());
     }
 }
