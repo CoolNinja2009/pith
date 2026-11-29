@@ -51,7 +51,10 @@ fn trigger_starts_immediately_and_supersedes_a_pending_debounce() {
 
 #[test]
 fn trigger_is_ignored_when_it_cannot_help() {
-    let mut engine = Engine::new(Config::default());
+    let mut engine = Engine::new(Config {
+        apps: &crate::apps::TESTED,
+        ..Config::default()
+    });
     assert!(engine.handle(Event::Trigger).is_empty());
     assert!(
         engine
@@ -63,7 +66,7 @@ fn trigger_is_ignored_when_it_cannot_help() {
         (|f: &mut FieldSnapshot| f.is_password = true) as fn(&mut FieldSnapshot),
         |f| f.composing = true,
         |f| f.has_selection = true,
-        |f| f.app = crate::apps::sample(crate::apps::Surface::Terminal).into(),
+        |f| f.app = crate::apps::TERMINAL.into(),
         |f| f.after = " tail".into(),
         |f| f.before = "  ".into(),
     ] {

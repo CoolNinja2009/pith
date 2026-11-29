@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use pith_core::{Config, ModelPreset, TrayCommand};
 use pith_infer::{Backend, Worker};
-use pith_windows::{Inbound, Inbox, InsertMode, Options, Reader, Source, Start, run};
+use pith_windows::{APPS, Inbound, Inbox, InsertMode, Options, Reader, Source, Start, run};
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
@@ -70,6 +70,7 @@ fn main() {
     TARGET.store(a.edit, Ordering::SeqCst);
     let config = Config {
         accept_race_ms: 0,
+        apps: &APPS,
         ..Config::default()
     };
     let (inbox, receiver) = Inbox::channel();

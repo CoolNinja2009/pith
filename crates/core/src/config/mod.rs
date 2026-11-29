@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::apps::{allowable_among, same_app};
+use crate::apps::AppCatalog;
 use crate::input::chord::{Chord, Key};
 use preset::ModelPreset;
 use reach::{Reach, is_private_remote};
@@ -22,6 +22,7 @@ mod tests {
     fn blocked_apps_extend_the_built_in_list_and_keep_dotted_names() {
         let config = Config {
             blocked_apps: vec!["slack".into(), "Foo.Bar.exe".into()],
+            apps: &crate::apps::TESTED,
             ..Config::default()
         };
         for (app, blocked) in [
@@ -51,6 +52,7 @@ mod tests {
             "accept_keys = [\" ctrl + J \", \"F9\"]
 accept_word_keys = [\"alt+right\"]
 force_trigger_key = \"WIN+shift+Space\"",
+            &AppCatalog::EMPTY,
         )
         .unwrap();
         assert_eq!(
@@ -67,8 +69,11 @@ force_trigger_key = \"WIN+shift+Space\"",
         assert_eq!(keymap.accept_all.len(), 2);
         assert_eq!(keymap.accept_word.len(), 1);
         assert_eq!(keymap.trigger, Some(trigger));
-        assert_eq!(Config::from_toml(&custom.to_toml()).unwrap(), custom);
-        let off = Config::from_toml("force_trigger = false").unwrap();
+        assert_eq!(
+            Config::from_toml(&custom.to_toml(), &AppCatalog::EMPTY).unwrap(),
+            custom
+        );
+        let off = Config::from_toml("force_trigger = false", &AppCatalog::EMPTY).unwrap();
         assert_eq!(off.keymap().trigger, None);
     }
 
@@ -137,10 +142,16 @@ force_trigger_key = \"WIN+shift+Space\"",
             ("force_trigger = false\nforce_trigger_key = \"Tab\"", true),
             ("force_trigger_key = \"Ctrl+Alt+Space\"", false),
         ] {
-            assert_eq!(Config::from_toml(toml).is_ok(), ok, "{toml}");
+            assert_eq!(
+                Config::from_toml(toml, &AppCatalog::EMPTY).is_ok(),
+                ok,
+                "{toml}"
+            );
         }
         assert_eq!(
-            Config::from_toml("model_path = \"\"").unwrap().model_path,
+            Config::from_toml("model_path = \"\"", &AppCatalog::EMPTY)
+                .unwrap()
+                .model_path,
             None
         );
     }
@@ -164,17 +175,22 @@ force_trigger_key = \"WIN+shift+Space\"",
                 format!("accept_word_keys = [{key}]"),
                 format!("force_trigger_key = {key}"),
             ] {
-                assert!(Config::from_toml(&toml).is_err(), "{toml}");
+                assert!(
+                    Config::from_toml(&toml, &AppCatalog::EMPTY).is_err(),
+                    "{toml}"
+                );
             }
         }
     }
 
     #[test]
     fn the_error_names_the_bad_key() {
-        let error = Config::from_toml("accept_keys = [\"Hyper+Tab\"]").unwrap_err();
+        let error =
+            Config::from_toml("accept_keys = [\"Hyper+Tab\"]", &AppCatalog::EMPTY).unwrap_err();
         assert!(error.contains("Hyper+Tab"), "{error}");
         assert!(error.contains("accept_keys"), "{error}");
-        let error = Config::from_toml("force_trigger_key = \"Ctrl+\u{e9}\"").unwrap_err();
+        let error = Config::from_toml("force_trigger_key = \"Ctrl+\u{e9}\"", &AppCatalog::EMPTY)
+            .unwrap_err();
         assert!(error.contains("force_trigger_key"), "{error}");
     }
 
@@ -183,6 +199,7 @@ force_trigger_key = \"WIN+shift+Space\"",
         let old = Config::from_toml(
             "debounce_ms = 200
 max_words = 4",
+            &AppCatalog::EMPTY,
         )
         .unwrap();
         let keymap = old.keymap();
@@ -251,6 +268,8 @@ pub struct Config {
     pub force_trigger_key: Chord,
     pub blocked_apps: Vec<String>,
     pub allowed_apps: Vec<String>,
+    #[serde(skip)]
+    pub apps: &'static AppCatalog,
     pub ghost_opacity: u8,
     pub remote_url: Option<String>,
     pub remote_model: Option<String>,
@@ -301,6 +320,7 @@ impl Default for Config {
             },
             blocked_apps: Vec::new(),
             allowed_apps: Vec::new(),
+            apps: &AppCatalog::EMPTY,
             ghost_opacity: 50,
             remote_url: None,
             remote_model: None,
@@ -320,17 +340,19 @@ fn shortest_decimal<S: serde::Serializer>(value: &f32, serializer: S) -> Result<
 }
 
 impl Config {
-    pub fn from_toml(source: &str) -> Result<Self, String> {
-        toml_edit::de::from_str::<Self>(source)
-            .map_err(|e| e.to_string())?
-            .validate()
+    pub fn from_toml(source: &str, apps: &'static AppCatalog) -> Result<Self, String> {
+        let config = toml_edit::de::from_str::<Self>(source).map_err(|e| e.to_string())?;
+        Self { apps, ..config }.validate()
     }
 
-    pub fn load(path: &Path) -> Result<Self, String> {
+    pub fn load(path: &Path, apps: &'static AppCatalog) -> Result<Self, String> {
         match read(path)? {
-            Some(source) => Self::from_toml(&source),
+            Some(source) => Self::from_toml(&source, apps),
             None => {
-                let config = Self::default();
+                let config = Self {
+                    apps,
+                    ..Self::default()
+                };
                 let _ = write_atomically(path, &config.to_toml());
                 Ok(config)
             }
@@ -375,9 +397,11 @@ impl Config {
     pub fn validate(mut self) -> Result<Self, String> {
         self.ensure_keys()?;
         let blocked = &self.blocked_apps;
-        self.allowed_apps = allowable_among(&self.allowed_apps)
+        self.allowed_apps = self
+            .apps
+            .allowable_among(&self.allowed_apps)
             .into_iter()
-            .filter(|app| !blocked.iter().any(|name| same_app(name, app)))
+            .filter(|app| !blocked.iter().any(|name| self.apps.same_app(name, app)))
             .collect();
         self.model_path = self.model_path.filter(|p| !p.as_os_str().is_empty());
         self.nearby_tokens = self.nearby_tokens.min(self.context_tokens / 2);

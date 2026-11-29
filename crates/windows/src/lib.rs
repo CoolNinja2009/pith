@@ -1,5 +1,6 @@
 #![cfg(windows)]
 
+mod apps;
 mod control;
 mod field;
 mod input;
@@ -12,6 +13,7 @@ mod text;
 mod tray;
 mod ui;
 
+pub use apps::APPS;
 pub use control::reveal_running_instance;
 pub use field::reader::{Reader, SnapshotCallback, Source};
 pub use input::clipboard::{Trigger, paste};

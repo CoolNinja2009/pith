@@ -79,7 +79,10 @@ mod tests {
 
     #[test]
     fn matrix() {
-        let config = Config::default();
+        let config = Config {
+            apps: &crate::apps::TESTED,
+            ..Config::default()
+        };
         assert_eq!(check(&field("Hello the", ""), &config), Ok(()));
         assert_eq!(check(&field("Hello the", "\nnext line"), &config), Ok(()));
         assert_eq!(check(&field("Hello the", "\r\nnext line"), &config), Ok(()));
@@ -106,10 +109,7 @@ mod tests {
         let mut f = field("Hello the", "");
         f.has_selection = true;
         assert_eq!(check(&f, &config), Err(SkipReason::Selection));
-        let terminal = format!(
-            "{}.exe",
-            crate::apps::sample(crate::apps::Surface::Terminal)
-        );
+        let terminal = format!("{}.exe", crate::apps::TERMINAL);
         for app in [
             terminal.as_str(),
             "code",
@@ -165,7 +165,7 @@ mod tests {
             (|f| f.composing = true, SkipReason::Composing),
             (|f| f.has_selection = true, SkipReason::Selection),
             (
-                |f| f.app = crate::apps::sample(crate::apps::Surface::Terminal).into(),
+                |f| f.app = crate::apps::TERMINAL.into(),
                 SkipReason::BlockedApp,
             ),
             (|f| f.after = " tail".into(), SkipReason::TextAfterCaret),

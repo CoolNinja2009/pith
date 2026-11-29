@@ -1,7 +1,7 @@
 use super::memory::StyleMemory;
 use super::sentence::script_of;
 use crate::context::budget::estimate_tokens;
-use crate::{Config, FieldSnapshot, same_app, tail_chars};
+use crate::{Config, FieldSnapshot, tail_chars};
 
 pub const EXAMPLES: usize = 3;
 pub const STYLE_TOKENS: usize = 96;
@@ -22,7 +22,7 @@ impl Primer {
             .entries()
             .iter()
             .rev()
-            .filter(|sample| same_app(&sample.app, &field.app))
+            .filter(|sample| config.apps.same_app(&sample.app, &field.app))
             .filter(|sample| script_of(sample.sentence.as_str()) == Some(script))
             .filter(|sample| !context.contains(sample.sentence.as_str()))
             .take(EXAMPLES)

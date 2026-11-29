@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use directories::ProjectDirs;
-use pith_core::{Completion, Config, Hardware, ModelPreset, log};
+use pith_core::{AppCatalog, Completion, Config, Hardware, ModelPreset, log};
 use pith_infer::{Stage, Worker, resolve_backend};
 
 const MODEL_FLAG: &str = "--model";
@@ -95,12 +95,20 @@ impl Cli {
     }
 }
 
-pub fn load_config(path: &Path, cli: &Cli) -> Result<(Config, Option<String>), String> {
-    let (config, notice) = match Config::load(path) {
+pub fn load_config(
+    path: &Path,
+    cli: &Cli,
+    apps: &'static AppCatalog,
+) -> Result<(Config, Option<String>), String> {
+    let (config, notice) = match Config::load(path, apps) {
         Ok(config) => (config, None),
         Err(error) => {
             log(&format!("settings error, using defaults: {error}"));
-            (Config::default(), Some(error))
+            let defaults = Config {
+                apps,
+                ..Config::default()
+            };
+            (defaults, Some(error))
         }
     };
     let overridden = Config {

@@ -10,8 +10,7 @@ mod style;
 mod text;
 mod types;
 
-pub use apps::hosts::is_unlisted_id;
-pub use apps::{Access, app_name, same_app};
+pub use apps::{Access, AppCatalog, AppIds, app_name};
 pub use config::preset::{Hardware, ModelPreset, available_cores};
 pub use config::reach::Reach;
 pub use config::setting::{

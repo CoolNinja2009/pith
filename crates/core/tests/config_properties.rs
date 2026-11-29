@@ -1,7 +1,7 @@
 mod common;
 
 use common::{Rng, text};
-use pith_core::{Config, app_name};
+use pith_core::{AppCatalog, Config, app_name};
 
 const CASES: usize = 4000;
 
@@ -69,7 +69,7 @@ fn config_round_trips_through_toml() {
             remote_model: rng.chance(30).then(|| text(&mut rng, 3)),
             ..Config::default()
         };
-        let reparsed = Config::from_toml(&config.to_toml());
+        let reparsed = Config::from_toml(&config.to_toml(), &AppCatalog::EMPTY);
         assert_eq!(reparsed, Ok(config.clone()), "{config:?}");
     }
 }

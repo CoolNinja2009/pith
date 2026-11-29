@@ -2,7 +2,8 @@ use std::process::ExitCode;
 
 use pith_core::{init_log, log};
 use pith_linux::{
-    Autostart, Consent, Inbound, Inbox, Options, Start, hardware, on_wayland, run, single_instance,
+    APPS, Autostart, Consent, Inbound, Inbox, Options, Start, hardware, on_wayland, run,
+    single_instance,
 };
 
 use crate::hooks;
@@ -46,7 +47,7 @@ fn start() -> Result<(), String> {
     init_log(&paths.log);
     let args: Vec<String> = std::env::args().collect();
     let cli = Cli::parse(&args, &[FLAGS, hooks::FLAGS])?;
-    let (config, notice) = load_config(&paths.config, &cli)?;
+    let (config, notice) = load_config(&paths.config, &cli, &APPS)?;
     let (inbox, receiver) = Inbox::channel();
     let Some(_instance) =
         single_instance(inbox.clone()).map_err(|error| format!("single instance: {error}"))?
