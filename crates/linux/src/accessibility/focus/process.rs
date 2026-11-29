@@ -3,10 +3,12 @@ use std::path::{Path, PathBuf};
 use atspi::AtspiError;
 use std::sync::Mutex;
 
-use pith_core::{entry_of, is_generic_entry, is_runtime, is_unlisted_id, log};
+use pith_core::{is_unlisted_id, log};
 use zbus::Connection;
 use zbus::fdo::DBusProxy;
 use zbus::names::{BusName, UniqueName};
+
+use crate::apps::{entry_of, is_generic_entry, is_runtime};
 
 const PROC_ROOT: &str = "/proc";
 const EXECUTABLE_LINK: &str = "exe";

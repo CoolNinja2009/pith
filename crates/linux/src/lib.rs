@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 
 mod accessibility;
+mod apps;
 mod bounded;
 mod error;
 mod host;

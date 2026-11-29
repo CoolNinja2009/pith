@@ -10,8 +10,8 @@ mod style;
 mod text;
 mod types;
 
-pub use apps::hosts::{entry_of, is_generic_entry, is_runtime, is_unlisted_id};
-pub use apps::{Access, app_name, inserts_by_paste, same_app};
+pub use apps::hosts::is_unlisted_id;
+pub use apps::{Access, app_name, same_app};
 pub use config::preset::{Hardware, ModelPreset, available_cores};
 pub use config::reach::Reach;
 pub use config::setting::{
