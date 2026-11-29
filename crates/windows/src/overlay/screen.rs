@@ -8,7 +8,7 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
 
 use crate::field::caret::gui_thread_info;
-use crate::system::util::rect_of;
+use crate::system::monitor::rect_of;
 use crate::ui::{BASE_DPI, Scale};
 
 const CLR_INVALID: u32 = 0xFFFF_FFFF;

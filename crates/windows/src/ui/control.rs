@@ -15,7 +15,7 @@ use super::shape::Corner;
 use super::skin;
 use super::theme::{Palette, Rgb, Theme};
 use super::widgets;
-use crate::system::util::wide;
+use crate::system::wide::wide;
 
 pub const TOGGLE_WIDTH: i32 = 40;
 pub const TOGGLE_HEIGHT: i32 = 22;

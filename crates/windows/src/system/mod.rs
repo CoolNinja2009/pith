@@ -1,9 +1,15 @@
 pub(crate) mod appearance;
+pub(crate) mod clock;
 pub(crate) mod erase;
+pub(crate) mod hardware;
+pub(crate) mod instance;
+pub(crate) mod monitor;
 pub(crate) mod power;
+pub(crate) mod process;
 pub(crate) mod registry;
 pub(crate) mod rival;
+pub(crate) mod shell;
 pub(crate) mod shortcut;
 pub(crate) mod update;
-pub(crate) mod util;
 pub(crate) mod vault;
+pub(crate) mod wide;

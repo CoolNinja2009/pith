@@ -11,10 +11,10 @@ use crate::field::foreground::Foreground;
 use crate::onboarding::{Event as OnboardingEvent, Onboarding, Outcome};
 use crate::settings::{Overview, SettingsWindow, StatsView, StyleLine};
 use crate::system::appearance::Appearance;
+use crate::system::clock::local_time;
 use crate::system::registry;
 use crate::system::rival;
 use crate::system::update::Update;
-use crate::system::util::local_time;
 use crate::tray::{Tray, TrayEvent, TrayFace};
 
 const STATS_FILE: &str = "stats.toml";

@@ -23,9 +23,9 @@ use crate::field::caret::{
 };
 use crate::field::language::input_language;
 use crate::field::nearby;
-use crate::system::util::{
-    is_elevated, process_name, rect_of, window_pid, window_title, work_areas,
-};
+use crate::system::instance::is_elevated;
+use crate::system::monitor::{rect_of, work_areas};
+use crate::system::process::{process_name, window_pid, window_title};
 
 #[derive(Clone, Copy, Debug)]
 pub enum Source {

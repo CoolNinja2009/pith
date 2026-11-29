@@ -21,7 +21,7 @@ use windows::core::{PCWSTR, w};
 
 use super::accessible::provider_for;
 use crate::control::messages::WM_SLIDE_TO;
-use crate::system::util::wide;
+use crate::system::wide::wide;
 use crate::ui::{
     BASE_DPI, Scale, arrow_cursor, client_rect, height, register_class, request_draw,
     slider_fraction_at, track_hover, width, window_class,
