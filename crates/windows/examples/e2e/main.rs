@@ -78,11 +78,7 @@ fn main() {
     let done_inbox = inbox.clone();
     let completions = Arc::new(Mutex::new(Vec::new()));
     let recorded = completions.clone();
-    let threads = config.resolved_threads(
-        std::thread::available_parallelism()
-            .map(|n| n.get())
-            .unwrap_or(4),
-    );
+    let threads = config.resolved_threads(pith_core::available_cores());
     let context_tokens = config.context_tokens;
     let insert_lag_ms: u64 = std::env::var("PITH_E2E_INSERT_LAG_MS")
         .ok()

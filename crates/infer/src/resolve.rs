@@ -1,12 +1,10 @@
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
-use pith_core::{Config, Model, ModelPreset};
+use pith_core::{Config, Model, ModelPreset, available_cores};
 
 use crate::models::{ModelSpec, download, find_local, preset};
 use crate::worker::{Backend, cpu_supported};
-
-const FALLBACK_CORES: usize = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DownloadProgress {
@@ -89,10 +87,9 @@ pub fn resolve_backend(
             .to_string_lossy()
             .into_owned(),
     });
-    let cores = std::thread::available_parallelism().map_or(FALLBACK_CORES, |cores| cores.get());
     Ok(Backend::Local {
         model_path,
-        threads: config.resolved_threads(cores),
+        threads: config.resolved_threads(available_cores()),
         context_tokens: config.context_tokens,
         idle_unload_secs: config.idle_unload_secs,
     })
