@@ -1,6 +1,5 @@
 pub(crate) mod hosts;
 
-use crate::config::app_name;
 use hosts::{alias_of, is_unlisted_id};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -208,6 +207,19 @@ impl Access {
     pub fn is_blocked(self) -> bool {
         matches!(self, Self::OffByDefault | Self::Off)
     }
+}
+
+pub fn app_name(path_or_name: &str) -> &str {
+    let leaf = path_or_name
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or_default()
+        .trim();
+    let mut stem = leaf;
+    while stem.to_ascii_lowercase().ends_with(".exe") {
+        stem = stem[..stem.len() - 4].trim_end();
+    }
+    stem
 }
 
 pub fn same_app(a: &str, b: &str) -> bool {

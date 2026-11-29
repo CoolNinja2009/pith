@@ -11,13 +11,13 @@ mod text;
 mod types;
 
 pub use apps::hosts::{entry_of, is_generic_entry, is_runtime, is_unlisted_id};
-pub use apps::{Access, inserts_by_paste, same_app};
+pub use apps::{Access, app_name, inserts_by_paste, same_app};
 pub use config::preset::{Hardware, ModelPreset};
 pub use config::reach::Reach;
 pub use config::setting::{
     Backend, IDLE_UNLOAD_CHOICES, Length, Setting, Suggestions, thread_choices,
 };
-pub use config::{Config, Keymap, MAX_GHOST_OPACITY, MIN_GHOST_OPACITY, TriggerMode, app_name};
+pub use config::{Config, Keymap, MAX_GHOST_OPACITY, MIN_GHOST_OPACITY, TriggerMode};
 pub use context::budget::estimate_tokens;
 pub use context::field::{AFTER_CHARS, FieldParts, Surrounding, is_redacted};
 pub use context::nearby::{CueKind, Nearby, NearbyCache, RawCue, WALK};

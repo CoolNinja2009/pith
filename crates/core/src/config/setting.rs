@@ -2,9 +2,8 @@ use std::path::Path;
 
 use super::stored::{patch, read, write_atomically};
 use super::{MAX_GHOST_OPACITY, MIN_GHOST_OPACITY};
-use crate::apps::{Access, editor, same_app};
 use crate::input::keybind::ensure_bindable;
-use crate::{Chord, Config, KeyAction, ModelPreset, TriggerMode, app_name};
+use crate::{Chord, Config, KeyAction, ModelPreset, TriggerMode};
 
 pub const IDLE_UNLOAD_CHOICES: [u64; 4] = [60, 300, 900, 0];
 
@@ -112,12 +111,6 @@ pub enum Setting {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AppChoice {
-    pub setting: Setting,
-    pub off_by_default: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Backend<'a> {
     Remote {
         url: &'a str,
@@ -213,62 +206,6 @@ impl Config {
             && self.threads == other.threads
             && self.context_tokens == other.context_tokens
             && self.idle_unload_secs == other.idle_unload_secs
-    }
-
-    pub fn app_choice(&self, app: &str) -> Option<AppChoice> {
-        match self.access(app) {
-            Access::On | Access::OptedIn => Some(AppChoice {
-                setting: Setting::Block(app.to_string()),
-                off_by_default: false,
-            }),
-            Access::OffByDefault => Some(AppChoice {
-                setting: Setting::Allow(app.to_string()),
-                off_by_default: true,
-            }),
-            Access::Off => None,
-        }
-    }
-
-    pub fn switch_app(&self, app: &str) -> Option<Setting> {
-        self.app_choice(app)
-            .map(|choice| choice.setting)
-            .or_else(|| {
-                self.blocked_apps
-                    .iter()
-                    .any(|blocked| same_app(blocked, app))
-                    .then(|| Setting::Unblock(app.to_string()))
-            })
-    }
-
-    pub fn block_app(&mut self, app: &str) -> bool {
-        match self.access(app) {
-            Access::On => {
-                self.blocked_apps.push(app_name(app).to_string());
-                true
-            }
-            Access::OptedIn => self.disallow_app(app),
-            Access::OffByDefault | Access::Off => false,
-        }
-    }
-
-    pub fn unblock_app(&mut self, app: &str) -> bool {
-        let before = self.blocked_apps.len();
-        self.blocked_apps.retain(|blocked| !same_app(blocked, app));
-        self.blocked_apps.len() != before
-    }
-
-    pub fn allow_app(&mut self, app: &str) -> bool {
-        let Some(editor) = editor(app).filter(|_| self.access(app) == Access::OffByDefault) else {
-            return false;
-        };
-        self.allowed_apps.push(editor.to_string());
-        true
-    }
-
-    pub fn disallow_app(&mut self, app: &str) -> bool {
-        let before = self.allowed_apps.len();
-        self.allowed_apps.retain(|allowed| !same_app(allowed, app));
-        self.allowed_apps.len() != before
     }
 }
 

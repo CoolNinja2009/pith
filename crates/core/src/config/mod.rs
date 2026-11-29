@@ -1,3 +1,4 @@
+pub(crate) mod access;
 pub(crate) mod preset;
 pub(crate) mod reach;
 pub(crate) mod setting;
@@ -7,25 +8,11 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::apps::hosts::is_unlisted_id;
-use crate::apps::{Access, Surface, allowable_among, same_app, surface};
+use crate::apps::{allowable_among, same_app};
 use crate::input::chord::{Chord, Key};
 use preset::ModelPreset;
 use reach::{Reach, is_private_remote};
 use stored::{read, write_atomically};
-
-pub fn app_name(path_or_name: &str) -> &str {
-    let leaf = path_or_name
-        .rsplit(['\\', '/'])
-        .next()
-        .unwrap_or_default()
-        .trim();
-    let mut stem = leaf;
-    while stem.to_ascii_lowercase().ends_with(".exe") {
-        stem = stem[..stem.len() - 4].trim_end();
-    }
-    stem
-}
 
 #[cfg(test)]
 mod tests {
@@ -468,25 +455,5 @@ impl Config {
 
     pub fn lookback_chars(&self) -> usize {
         self.context_chars.saturating_mul(LOOKBACK_WINDOWS)
-    }
-
-    pub fn access(&self, app: &str) -> Access {
-        if app_name(app).is_empty() {
-            return Access::Off;
-        }
-        let listed = |apps: &[String]| apps.iter().any(|listed| same_app(listed, app));
-        match surface(app).map(|(surface, _)| surface) {
-            Some(Surface::Secure | Surface::Terminal) => Access::Off,
-            _ if listed(&self.blocked_apps) => Access::Off,
-            Some(Surface::Editor) if listed(&self.allowed_apps) => Access::OptedIn,
-            Some(Surface::Editor) => Access::OffByDefault,
-            None if is_unlisted_id(app) && listed(&self.allowed_apps) => Access::OptedIn,
-            None if is_unlisted_id(app) => Access::OffByDefault,
-            None => Access::On,
-        }
-    }
-
-    pub fn is_blocked(&self, app: &str) -> bool {
-        self.access(app).is_blocked()
     }
 }
