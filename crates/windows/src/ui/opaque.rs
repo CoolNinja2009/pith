@@ -1,23 +1,20 @@
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, PAINTSTRUCT};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, PRF_CLIENT, PRF_ERASEBKGND, SendMessageW, WM_ERASEBKGND, WM_NCDESTROY, WM_PAINT,
-    WM_PRINTCLIENT,
+    PRF_CLIENT, PRF_ERASEBKGND, SendMessageW, WM_ERASEBKGND, WM_NCDESTROY, WM_PAINT, WM_PRINTCLIENT,
 };
 
 use super::buffer::Buffer;
 use super::metrics::{height, width};
+use super::window::client_rect;
 
 const SUBCLASS_ID: usize = 0x4F50_4151;
 
 fn paint(hwnd: HWND) {
     let mut paint = PAINTSTRUCT::default();
     let hdc = unsafe { BeginPaint(hwnd, &mut paint) };
-    let mut area = RECT::default();
-    unsafe {
-        let _ = GetClientRect(hwnd, &mut area);
-    }
+    let area = client_rect(hwnd);
     if let Some(buffer) = Buffer::new((width(area), height(area))) {
         unsafe {
             SendMessageW(

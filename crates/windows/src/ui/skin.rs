@@ -1,4 +1,4 @@
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, HDC, PAINTSTRUCT};
 use windows::Win32::UI::Controls::{
     DRAWITEMSTRUCT, ODA_DRAWENTIRE, ODS_DISABLED, ODS_FOCUS, ODS_NOFOCUSRECT, ODS_SELECTED,
@@ -7,9 +7,11 @@ use windows::Win32::UI::Controls::{
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, IsWindowEnabled};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BM_GETSTATE, BST_PUSHED, GetClientRect, GetDlgCtrlID, GetParent, SendMessageW, UISF_HIDEFOCUS,
-    WM_DRAWITEM, WM_ERASEBKGND, WM_NCDESTROY, WM_PAINT, WM_PRINTCLIENT, WM_QUERYUISTATE,
+    BM_GETSTATE, BST_PUSHED, GetDlgCtrlID, GetParent, SendMessageW, UISF_HIDEFOCUS, WM_DRAWITEM,
+    WM_ERASEBKGND, WM_NCDESTROY, WM_PAINT, WM_PRINTCLIENT, WM_QUERYUISTATE,
 };
+
+use super::window::client_rect;
 
 const SUBCLASS_ID: usize = 0x534B_494E;
 
@@ -36,10 +38,7 @@ fn item_state(hwnd: HWND, pressed: bool) -> u32 {
 }
 
 pub fn request_draw(hwnd: HWND, hdc: HDC, pressed: bool) {
-    let mut bounds = RECT::default();
-    unsafe {
-        let _ = GetClientRect(hwnd, &mut bounds);
-    }
+    let bounds = client_rect(hwnd);
     let id = unsafe { GetDlgCtrlID(hwnd) };
     let item = DRAWITEMSTRUCT {
         CtlType: ODT_BUTTON,

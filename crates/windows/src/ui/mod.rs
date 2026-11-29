@@ -13,6 +13,7 @@ mod skin;
 mod slot;
 mod theme;
 mod widgets;
+mod window;
 
 pub use canvas::{Align, Canvas, Text, measure, paint};
 pub use chrome::{apply as apply_chrome, frame_size};
@@ -31,6 +32,10 @@ pub use skin::request_draw;
 pub use slot::Slot;
 pub use theme::{INK, Mode, Rgb, Taskbar, Theme, colorref, force_dark_theme};
 pub use widgets::{NAV_PAD, chip_width, slider_fraction_at};
+pub use window::{
+    arrow_cursor, client_rect, dpi_scale, follow_suggested_position, follow_suggested_rect,
+    instance, register_class, window_class,
+};
 
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{SPI_SETHIGHCONTRAST, WM_SETTINGCHANGE};
