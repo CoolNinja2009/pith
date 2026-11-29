@@ -1,7 +1,7 @@
 use std::sync::mpsc::Sender;
 use std::time::Instant;
 
-use pith_core::{Action, Chord, Completion, Correction, Drawn, Event, log};
+use pith_core::{Action, Chord, Completion, Correction, Drawn, Event, log, log_completion};
 
 use super::{App, Inbound, InsertMode, TIMER_DEBOUNCE, TIMER_REPLACE};
 use crate::field::reader::Selection;
@@ -40,18 +40,7 @@ impl Effects {
     }
 
     pub fn log_result(&mut self, result: &Result<Completion, String>) {
-        match (self.started.take(), result) {
-            (Some(started), Ok(completion)) => log(&format!(
-                "completion {} ms, {} tokens, {} prompt tokens, logprob {}, {:?}",
-                started.elapsed().as_millis(),
-                completion.tokens,
-                completion.prompt_tokens_evaluated,
-                completion.logprob_label(),
-                completion.stop
-            )),
-            (_, Err(error)) => log(&format!("completion error: {error}")),
-            (None, Ok(_)) => {}
-        }
+        log_completion(self.started.take(), result);
     }
 }
 

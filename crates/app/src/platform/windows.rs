@@ -11,7 +11,6 @@ use crate::setup::{
 
 const SINGLE_INSTANCE_NAME: &str = "Local\\PithSingleInstance";
 const POLL_MS: u32 = 250;
-const ONBOARDED_MARKER: &str = "onboarded";
 
 fn start() -> Result<(), String> {
     let dirs = directories()?;
@@ -45,9 +44,8 @@ fn start() -> Result<(), String> {
             WorkerMessage::Done(generation, result) => Inbound::Done(generation, result),
         });
     });
-    let onboarded = dirs.data_local_dir().join(ONBOARDED_MARKER);
-    let start = if !onboarded.exists() {
-        Start::Onboarding(onboarded)
+    let start = if !paths.onboarded.exists() {
+        Start::Onboarding(paths.onboarded.clone())
     } else if cli.has(BACKGROUND_FLAG) {
         Start::Tray
     } else {

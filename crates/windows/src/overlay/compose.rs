@@ -66,12 +66,15 @@ pub fn render<'a>(
     placed: Placed,
     backdrop: Backdrop,
 ) -> Option<(Raster<'a>, POINT)> {
-    let shading = match Form::of(request.placement, true) {
-        Form::Ghost(_) => inline::shading(request.text, backdrop),
-        Form::UnderCaret(_) | Form::UnderField(_) => {
-            Shading::pill(pill::style(&request.theme), &placed, frame.monitor.scale)
-        }
-    };
+    let shading = Shading::for_form(
+        Form::of(request.placement, true),
+        request.text.color,
+        backdrop.color,
+        backdrop.opacity,
+        pill::style(&request.theme),
+        &placed,
+        frame.monitor.scale,
+    );
     let destination = POINT {
         x: placed.destination.x,
         y: placed.destination.y,

@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 
-use pith_core::{Config, ModelPreset};
+use pith_core::{Config, Model, ModelPreset};
 
 use crate::models::{ModelSpec, download, find_local, preset};
 use crate::worker::{Backend, cpu_supported};
@@ -24,6 +24,17 @@ impl DownloadProgress {
 pub enum Stage {
     Downloading(DownloadProgress),
     Loading { file: String },
+}
+
+impl From<&Stage> for Model {
+    fn from(stage: &Stage) -> Self {
+        match stage {
+            Stage::Downloading(progress) => Self::Downloading {
+                percent: progress.percent(),
+            },
+            Stage::Loading { .. } => Self::Loading,
+        }
+    }
 }
 
 fn download_model(

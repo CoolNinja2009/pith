@@ -8,12 +8,12 @@ use std::sync::atomic::{AtomicIsize, Ordering};
 use std::time::Duration;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, w};
 
 use crate::control::messages::WM_WAKE;
 use crate::system::appearance::is_appearance_change;
+use crate::ui;
 
 const REVEAL_ATTEMPTS: u32 = 50;
 const REVEAL_RETRY: Duration = Duration::from_millis(100);
@@ -102,18 +102,15 @@ unsafe extern "system" fn control_procedure(
 
 pub fn control_window() -> windows::core::Result<HWND> {
     unsafe {
-        let instance = GetModuleHandleW(None)?;
-        let class = CONTROL_CLASS;
-        let wc = WNDCLASSW {
-            lpfnWndProc: Some(control_procedure),
-            hInstance: instance.into(),
-            lpszClassName: class,
-            ..Default::default()
-        };
-        RegisterClassW(&wc);
+        let instance = ui::instance()?;
+        ui::register_class(&ui::window_class(
+            Some(control_procedure),
+            instance,
+            CONTROL_CLASS,
+        ));
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
-            class,
+            CONTROL_CLASS,
             w!("pith-control"),
             WS_POPUP,
             0,
@@ -122,7 +119,7 @@ pub fn control_window() -> windows::core::Result<HWND> {
             0,
             None,
             None,
-            Some(instance.into()),
+            Some(instance),
             None,
         )
     }

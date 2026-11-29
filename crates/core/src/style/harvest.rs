@@ -3,7 +3,8 @@ use unicode_segmentation::UnicodeSegmentation;
 use super::memory::Sample;
 use super::sentence::Sentence;
 use crate::context::field::FieldKey;
-use crate::{Config, FieldSnapshot, LINE_BREAKS, SentenceEnd, check_forced, sentence_end};
+use crate::context::policy::check_forced;
+use crate::{Config, FieldSnapshot, LINE_BREAKS, SentenceEnd, sentence_end};
 
 struct Pending {
     key: FieldKey,

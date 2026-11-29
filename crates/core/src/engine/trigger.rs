@@ -1,6 +1,7 @@
 use super::{Action, Engine, Phase};
 use crate::context::field::FieldKey;
-use crate::{FieldSnapshot, Primer, SkipReason, build, check, check_forced};
+use crate::context::policy::check_forced;
+use crate::{FieldSnapshot, Primer, SkipReason, build, check};
 
 impl Engine {
     fn is_forced(&self, field: &FieldSnapshot) -> bool {

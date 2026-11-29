@@ -11,18 +11,21 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_RIGHT, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    BN_SETFOCUS, CreateWindowExW, DLGC_WANTARROWS, DefWindowProcW, GetClientRect, GetDlgCtrlID,
-    GetParent, HMENU, IDC_ARROW, LoadCursorW, RegisterClassW, SendMessageW, WINDOW_EX_STYLE,
-    WM_CANCELMODE, WM_CAPTURECHANGED, WM_COMMAND, WM_ERASEBKGND, WM_GETDLGCODE, WM_GETOBJECT,
-    WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCDESTROY, WM_PAINT,
-    WM_PRINTCLIENT, WM_SETFOCUS, WM_SETTEXT, WM_USER, WNDCLASSW, WS_CHILD, WS_TABSTOP, WS_VISIBLE,
+    BN_SETFOCUS, CreateWindowExW, DLGC_WANTARROWS, DefWindowProcW, GetDlgCtrlID, GetParent, HMENU,
+    SendMessageW, WINDOW_EX_STYLE, WM_CANCELMODE, WM_CAPTURECHANGED, WM_COMMAND, WM_ERASEBKGND,
+    WM_GETDLGCODE, WM_GETOBJECT, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEMOVE, WM_NCDESTROY, WM_PAINT, WM_PRINTCLIENT, WM_SETFOCUS, WM_SETTEXT, WM_USER,
+    WNDCLASSW, WS_CHILD, WS_TABSTOP, WS_VISIBLE,
 };
 use windows::core::{PCWSTR, w};
 
 use super::accessible::provider_for;
 use crate::control::messages::WM_SLIDE_TO;
-use crate::system::util::wide;
-use crate::ui::{BASE_DPI, Scale, height, request_draw, slider_fraction_at, track_hover, width};
+use crate::system::wide::wide;
+use crate::ui::{
+    BASE_DPI, Scale, arrow_cursor, client_rect, height, register_class, request_draw,
+    slider_fraction_at, track_hover, width, window_class,
+};
 
 pub const TBM_GETPOS: u32 = WM_USER;
 pub const MOVED: u32 = 0x100;
@@ -97,10 +100,7 @@ fn move_to(hwnd: HWND, wanted: i32) {
 }
 
 fn value_at(hwnd: HWND, lparam: LPARAM) -> i32 {
-    let mut area = RECT::default();
-    unsafe {
-        let _ = GetClientRect(hwnd, &mut area);
-    }
+    let area = client_rect(hwnd);
     let scale = Scale(unsafe { GetDpiForWindow(hwnd) }.max(BASE_DPI));
     let x = i32::from((lparam.0 & 0xFFFF) as i16);
     let (low, high) = read(hwnd, |track| (track.low, track.high)).unwrap_or_default();
@@ -205,16 +205,10 @@ unsafe extern "system" fn procedure(
 }
 
 pub fn register(instance: HINSTANCE) {
-    let class = WNDCLASSW {
-        lpfnWndProc: Some(procedure),
-        hInstance: instance,
-        lpszClassName: CLASS,
-        hCursor: unsafe { LoadCursorW(None, IDC_ARROW).unwrap_or_default() },
-        ..Default::default()
-    };
-    unsafe {
-        RegisterClassW(&class);
-    }
+    register_class(&WNDCLASSW {
+        hCursor: arrow_cursor().unwrap_or_default(),
+        ..window_class(Some(procedure), instance, CLASS)
+    });
 }
 
 pub fn create(

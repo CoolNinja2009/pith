@@ -26,10 +26,12 @@ pub use run::{Inbound, Inbox, InsertMode, Options, Start, run};
 #[doc(hidden)]
 pub use settings::Page;
 pub use settings::{Overview, SettingsWindow, StatsView, StyleLine, UiEvent};
+pub use system::hardware::hardware;
+pub use system::instance::single_instance;
 pub use system::registry::{BACKGROUND_FLAG, refresh_start_with_windows};
 pub use system::rival::Rival;
+pub use system::shell::open_path;
 pub use system::shortcut::ensure_start_menu_shortcut;
-pub use system::util::{hardware, open_path, single_instance};
 pub use system::vault::DpapiVault;
 pub use ui::brand;
 #[doc(hidden)]

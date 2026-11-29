@@ -113,16 +113,15 @@ impl App {
     }
 
     fn model_preparing(&mut self, stage: Stage) {
+        let model = Model::from(&stage);
         match stage {
             Stage::Downloading(progress) => self.model_changed(
-                Model::Downloading {
-                    percent: progress.percent(),
-                },
+                model,
                 OnboardingEvent::Progress(progress.done, progress.total),
             ),
             Stage::Loading { file } => {
                 log(&format!("loading {file}"));
-                self.model_changed(Model::Loading, OnboardingEvent::Loading);
+                self.model_changed(model, OnboardingEvent::Loading);
             }
         }
     }

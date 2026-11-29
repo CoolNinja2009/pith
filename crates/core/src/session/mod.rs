@@ -1,3 +1,4 @@
+pub(crate) mod copy;
 pub(crate) mod pause;
 pub(crate) mod preferences;
 pub(crate) mod stats;

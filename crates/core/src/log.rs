@@ -2,7 +2,9 @@ use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use crate::Completion;
 
 static SINK: OnceLock<Mutex<File>> = OnceLock::new();
 const MAX_LOG_BYTES: u64 = 1 << 20;
@@ -34,5 +36,20 @@ pub fn log(line: &str) {
         && let Ok(mut file) = sink.lock()
     {
         let _ = file.write_all(entry.as_bytes());
+    }
+}
+
+pub fn log_completion(started: Option<Instant>, result: &Result<Completion, String>) {
+    match (started, result) {
+        (Some(started), Ok(completion)) => log(&format!(
+            "completion {} ms, {} tokens, {} prompt tokens, logprob {}, {:?}",
+            started.elapsed().as_millis(),
+            completion.tokens,
+            completion.prompt_tokens_evaluated,
+            completion.logprob_label(),
+            completion.stop
+        )),
+        (_, Err(error)) => log(&format!("completion error: {error}")),
+        (None, Ok(_)) => {}
     }
 }

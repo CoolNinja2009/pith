@@ -4,7 +4,6 @@ use windows::Win32::Graphics::Gdi::{
     BeginPaint, EndPaint, GetMonitorInfoW, HDC, MONITOR_DEFAULTTONEAREST, MONITORINFO,
     MapWindowPoints, MonitorFromWindow, PAINTSTRUCT, RDW_ALLCHILDREN, RDW_INVALIDATE, RedrawWindow,
 };
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
@@ -32,20 +31,6 @@ const PAGE_STEP: i32 = 96;
 const REVEAL_MARGIN: i32 = 16;
 const SCREEN_SHARE_PERCENT: i32 = 90;
 const UNUSABLE_KEY: &str = "That key can not be used for a shortcut.";
-
-fn instance() -> HINSTANCE {
-    unsafe { GetModuleHandleW(None) }
-        .map(Into::into)
-        .unwrap_or_default()
-}
-
-fn client(window: HWND) -> RECT {
-    let mut area = RECT::default();
-    unsafe {
-        let _ = GetClientRect(window, &mut area);
-    }
-    area
-}
 
 fn work_area(window: HWND) -> Option<RECT> {
     let mut info = MONITORINFO {
@@ -79,7 +64,7 @@ pub fn relayout(window: HWND) {
     if update(|model| model.layout = built).is_none() {
         return;
     }
-    reconcile(window, instance(), &plan());
+    reconcile(window, ui::instance().unwrap_or_default(), &plan());
     redraw(window);
 }
 
@@ -92,7 +77,7 @@ fn retheme(window: HWND) {
 
 fn paint_client(window: HWND, hdc: HDC) {
     read(|model| {
-        ui::paint(hdc, client(window), model.scale, |canvas| {
+        ui::paint(hdc, ui::client_rect(window), model.scale, |canvas| {
             paint_page(canvas, model);
         });
     });
@@ -216,7 +201,7 @@ fn reveal(window: HWND, control: HWND) {
         let corners = std::slice::from_raw_parts_mut(&mut bounds as *mut RECT as *mut POINT, 2);
         MapWindowPoints(None, Some(window), corners);
     }
-    let area = client(window);
+    let area = ui::client_rect(window);
     let Some(margin) = read(|model| model.scale.px(REVEAL_MARGIN)) else {
         return;
     };
@@ -260,20 +245,8 @@ fn command(window: HWND, wparam: WPARAM, lparam: LPARAM) {
 }
 
 fn dpi_changed(window: HWND, wparam: WPARAM, lparam: LPARAM) {
-    let dpi = (wparam.0 & 0xFFFF) as u32;
-    update(|model| model.scale = Scale(dpi.max(BASE_DPI)));
-    let suggested = unsafe { *(lparam.0 as *const RECT) };
-    unsafe {
-        let _ = SetWindowPos(
-            window,
-            None,
-            suggested.left,
-            suggested.top,
-            width(suggested),
-            height(suggested),
-            SWP_NOZORDER | SWP_NOACTIVATE,
-        );
-    }
+    update(|model| model.scale = ui::dpi_scale(wparam));
+    ui::follow_suggested_rect(window, lparam);
     relayout(window);
 }
 
@@ -347,17 +320,11 @@ unsafe extern "system" fn procedure(
 }
 
 fn register(instance: HINSTANCE) {
-    let class = WNDCLASSW {
-        lpfnWndProc: Some(procedure),
-        hInstance: instance,
+    ui::register_class(&WNDCLASSW {
         hIcon: ui::app_icon(instance),
-        lpszClassName: CLASS,
-        hCursor: unsafe { LoadCursorW(None, IDC_ARROW).unwrap_or_default() },
-        ..Default::default()
-    };
-    unsafe {
-        RegisterClassW(&class);
-    }
+        hCursor: ui::arrow_cursor().unwrap_or_default(),
+        ..ui::window_class(Some(procedure), instance, CLASS)
+    });
 }
 
 fn place(window: HWND, scale: Scale) {
@@ -395,7 +362,7 @@ pub fn create(
     recommended: pith_core::ModelPreset,
     overview: &Overview,
 ) -> windows::core::Result<HWND> {
-    let instance = instance();
+    let instance = ui::instance().unwrap_or_default();
     register(instance);
     slider::register(instance);
     let window = unsafe {

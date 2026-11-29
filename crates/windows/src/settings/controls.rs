@@ -10,7 +10,7 @@ use windows::core::PCWSTR;
 use super::layout::{Class, Face, PAGE_ID, Placed};
 use super::model::{Live, read, update};
 use super::{recorder, slider};
-use crate::system::util::wide;
+use crate::system::wide::wide;
 use crate::ui::{Parent, height, width};
 
 const CHECKED: usize = 1;

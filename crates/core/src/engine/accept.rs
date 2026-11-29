@@ -2,7 +2,8 @@ use std::time::{Duration, Instant};
 
 use super::show::Shown;
 use super::{Action, Engine, Phase};
-use crate::{FieldSnapshot, ends_spaced_word, next_word};
+use crate::text::ends_spaced_word;
+use crate::{FieldSnapshot, next_word};
 
 fn closes_spaced_word(field: &FieldSnapshot, accepted: &str) -> bool {
     field.after.text().is_empty() && ends_spaced_word(&format!("{}{accepted}", field.before))
