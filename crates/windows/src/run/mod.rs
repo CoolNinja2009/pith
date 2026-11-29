@@ -8,9 +8,9 @@ mod stats;
 mod style;
 
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::Receiver;
 
-use pith_core::{Action, Config, Engine, ModelPreset, Preferences, TrayCommand};
+use pith_core::{Config, Engine, ModelPreset, Observer, Preferences, TrayCommand};
 use pith_infer::Worker;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::HiDpi::{
@@ -56,7 +56,7 @@ pub struct Options {
     pub tray: bool,
     pub poll_ms: u32,
     pub config_path: Option<PathBuf>,
-    pub observer: Option<Sender<Action>>,
+    pub observer: Observer,
     pub global_keys: bool,
     pub start: Start,
     pub data_dir: Option<PathBuf>,

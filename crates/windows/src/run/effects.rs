@@ -1,7 +1,6 @@
-use std::sync::mpsc::Sender;
 use std::time::Instant;
 
-use pith_core::{Action, Chord, Completion, Correction, Drawn, Event, log, log_completion};
+use pith_core::{Action, Chord, Completion, Correction, Event, Observer, log, log_completion};
 
 use super::{App, Inbound, InsertMode, TIMER_DEBOUNCE, TIMER_REPLACE};
 use crate::field::reader::Selection;
@@ -9,26 +8,20 @@ use crate::input::clipboard::{Trigger, paste};
 
 pub struct Effects {
     insert: InsertMode,
-    observer: Option<Sender<Action>>,
+    observer: Observer,
     pending_debounce: u64,
     pending_replace: u64,
     started: Option<Instant>,
 }
 
 impl Effects {
-    pub fn new(insert: InsertMode, observer: Option<Sender<Action>>) -> Self {
+    pub fn new(insert: InsertMode, observer: Observer) -> Self {
         Self {
             insert,
             observer,
             pending_debounce: 0,
             pending_replace: 0,
             started: None,
-        }
-    }
-
-    fn observe(&self, action: &Action) {
-        if let Some(observer) = &self.observer {
-            let _ = observer.send(action.clone());
         }
     }
 
@@ -55,9 +48,7 @@ impl App {
     fn apply(&mut self, actions: Vec<Action>) {
         let mut drawn = None;
         for action in actions {
-            if !matches!(action, Action::Show { .. } | Action::Offer { .. }) {
-                self.effects.observe(&action);
-            }
+            self.effects.observer.observe(&action);
             match action {
                 Action::ScheduleDebounce {
                     generation,
@@ -88,12 +79,9 @@ impl App {
                     placement,
                 } => {
                     let outcome = self.overlay.offer(&correction.label(), placement);
-                    if matches!(outcome, Drawn::Shown(_)) {
-                        self.effects.observe(&Action::Offer {
-                            correction,
-                            placement,
-                        });
-                    }
+                    self.effects
+                        .observer
+                        .observe_offered(outcome, correction, placement);
                     drawn = Some(outcome);
                 }
                 Action::Replace {
@@ -114,15 +102,9 @@ impl App {
                 } => {
                     let hint = self.key_hint();
                     let outcome = self.overlay.show(&cuts, placement, &style, hint.as_deref());
-                    if let Drawn::Shown(index) = outcome
-                        && let Some(cut) = cuts.into_iter().nth(index)
-                    {
-                        self.effects.observe(&Action::Show {
-                            cuts: vec![cut],
-                            placement,
-                            style,
-                        });
-                    }
+                    self.effects
+                        .observer
+                        .observe_shown(outcome, cuts, placement, style);
                     drawn = Some(outcome);
                 }
                 Action::Learn(sample) => self.learn(sample),

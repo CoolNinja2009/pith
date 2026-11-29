@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
-use pith_core::{Config, ModelPreset, TrayCommand};
+use pith_core::{Config, ModelPreset, Observer, TrayCommand};
 use pith_infer::{Worker, resolve_backend};
 use pith_windows::{Inbound, Inbox, InsertMode, Options, Reader, Source, Start, run};
 use windows::Win32::UI::HiDpi::{
@@ -155,7 +155,7 @@ fn main() {
         tray: false,
         poll_ms: 50,
         config_path: None,
-        observer: Some(observer),
+        observer: Observer::new(observer),
         global_keys: true,
         data_dir: None,
         notice: None,
