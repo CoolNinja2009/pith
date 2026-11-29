@@ -6,8 +6,6 @@ use windows::core::{PCWSTR, PWSTR};
 
 use crate::system::wide::wide;
 
-const SECONDS_PER_MINUTE: u64 = 60;
-const MINUTES_PER_HOUR: u64 = 60;
 const LOCALE_TEXT: usize = 80;
 const USER_DEFAULT: PCWSTR = PCWSTR::null();
 
@@ -61,17 +59,6 @@ pub fn number(value: u64) -> String {
     localized(&digits).unwrap_or(digits)
 }
 
-pub fn duration(seconds: u64, number: impl Fn(u64) -> String) -> String {
-    let minutes = seconds / SECONDS_PER_MINUTE;
-    match (minutes / MINUTES_PER_HOUR, minutes % MINUTES_PER_HOUR) {
-        (0, 0) if seconds == 0 => format!("{} min", number(0)),
-        (0, 0) => format!("< {} min", number(1)),
-        (0, minutes) => format!("{} min", number(minutes)),
-        (hours, 0) => format!("{} h", number(hours)),
-        (hours, minutes) => format!("{} h {} min", number(hours), number(minutes)),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -89,23 +76,6 @@ mod tests {
             let text = number(value);
             let digits: String = text.chars().filter(char::is_ascii_digit).collect();
             assert_eq!(digits, value.to_string(), "{text}");
-        }
-    }
-
-    #[test]
-    fn durations_round_down_to_whole_minutes() {
-        let plain = |value: u64| value.to_string();
-        for (seconds, label) in [
-            (0, "0 min"),
-            (1, "< 1 min"),
-            (59, "< 1 min"),
-            (60, "1 min"),
-            (3_599, "59 min"),
-            (3_600, "1 h"),
-            (3_660, "1 h 1 min"),
-            (90_000, "25 h"),
-        ] {
-            assert_eq!(duration(seconds, plain), label, "{seconds}");
         }
     }
 }

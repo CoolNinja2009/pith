@@ -39,6 +39,7 @@ pub use render::scene::{
     fit_cuts, inline_anchor, inline_font_px, keycap_label_origin,
 };
 pub use render::shading::{Pill, PillStyle, Scheme, Shading};
+pub use session::copy::{duration, footer, promise, tooltip};
 pub use session::pause::{Pause, PauseSpan, Pauses};
 pub use session::preferences::Preferences;
 pub use session::stats::{Counts, Day, HISTORY_DAYS, Ledger, Stats};
