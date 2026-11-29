@@ -41,6 +41,7 @@ struct Options {
     verbose: bool,
     warm: bool,
     start: Option<usize>,
+    titles: bool,
 }
 
 fn parse<T: std::str::FromStr>(key: &str, value: &str) -> T {
@@ -65,6 +66,7 @@ fn options() -> Options {
         verbose: false,
         warm: false,
         start: None,
+        titles: true,
     };
     for arg in args {
         let Some((key, value)) = arg.split_once('=') else {
@@ -92,6 +94,7 @@ fn options() -> Options {
             "verbose" => options.verbose = parse(key, value),
             "warm" => options.warm = parse(key, value),
             "start" => options.start = Some(parse(key, value)),
+            "titles" => options.titles = parse(key, value),
             _ => panic!("unknown option {key}"),
         }
     }
@@ -153,6 +156,10 @@ fn ask(
     )
 }
 
+fn title_of(sample: &Sample, options: &Options) -> &'static str {
+    if options.titles { sample.title } else { "" }
+}
+
 fn advance(shown: Option<&Shown>, step: usize, stride: Option<usize>) -> (usize, usize) {
     if let Some(stride) = stride {
         return (stride, 0);
@@ -186,7 +193,7 @@ fn replay(
             memory,
             Query {
                 field_id: SAMPLE_FIELD,
-                title: sample.title,
+                title: title_of(sample, options),
                 before: focused,
                 after: sample.suffix,
                 cues: &cues,
@@ -204,7 +211,7 @@ fn replay(
                 memory,
                 Query {
                     field_id: SAMPLE_FIELD,
-                    title: sample.title,
+                    title: title_of(sample, options),
                     before: junk.clone(),
                     after: sample.suffix,
                     cues: &cues,
@@ -260,7 +267,7 @@ fn replay(
             memory,
             Query {
                 field_id: SAMPLE_FIELD,
-                title: sample.title,
+                title: title_of(sample, options),
                 before: prefix.clone(),
                 after: sample.suffix,
                 cues: &cues,
