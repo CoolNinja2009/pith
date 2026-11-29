@@ -97,8 +97,7 @@ fn main() {
     }
     let config = Config {
         model: Some(ModelPreset::Small),
-        apps: &APPS,
-        ..Config::default()
+        ..Config::with_apps(&APPS)
     };
     let (inbox, receiver) = Inbox::channel();
     let (ready_tx, ready_rx) = channel();

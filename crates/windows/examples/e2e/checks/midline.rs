@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use pith_core::{Action, Config, Placement, SkipReason, Suffix, check};
-use pith_windows::KeyAction;
+use pith_windows::{APPS, KeyAction};
 use windows::Win32::Foundation::HWND;
 
 use crate::common::{overlay_visible, window_rect};
@@ -85,7 +85,7 @@ fn last_placement(seen: &[Action]) -> Option<Placement> {
 fn midline_reader(rig: &mut Rig) {
     let field = rig.a;
     let prefix = PROSE[0];
-    let config = Config::default();
+    let config = Config::with_apps(&APPS);
     for suffix in ["", "   "].into_iter().chain(CLOSING_SUFFIXES) {
         rig.fresh_at(field, &format!("{prefix}{suffix}"), utf16_len(prefix));
         let snapshot = rig.read(field);

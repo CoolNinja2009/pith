@@ -104,11 +104,7 @@ pub fn load_config(
         Ok(config) => (config, None),
         Err(error) => {
             log(&format!("settings error, using defaults: {error}"));
-            let defaults = Config {
-                apps,
-                ..Config::default()
-            };
-            (defaults, Some(error))
+            (Config::with_apps(apps), Some(error))
         }
     };
     let overridden = Config {

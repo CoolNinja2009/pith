@@ -4,7 +4,7 @@ mod probe {
     use std::sync::mpsc::channel;
 
     use pith_core::{Config, FieldSnapshot};
-    use pith_linux::{Consent, Desktop, Display, Held, Quit, Reader, Reading, Report};
+    use pith_linux::{APPS, Consent, Desktop, Display, Held, Quit, Reader, Reading, Report};
 
     const ALLOW_ACCESSIBILITY: &str = "--allow-accessibility";
     const BLOCK_APP: &str = "--block";
@@ -18,7 +18,7 @@ mod probe {
 
     fn parse(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         let mut consent = None;
-        let mut config = Config::default();
+        let mut config = Config::with_apps(&APPS);
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 ALLOW_ACCESSIBILITY => consent = Some(Consent::granted()),

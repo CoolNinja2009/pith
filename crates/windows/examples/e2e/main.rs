@@ -70,8 +70,7 @@ fn main() {
     TARGET.store(a.edit, Ordering::SeqCst);
     let config = Config {
         accept_race_ms: 0,
-        apps: &APPS,
-        ..Config::default()
+        ..Config::with_apps(&APPS)
     };
     let (inbox, receiver) = Inbox::channel();
     let (ready_tx, ready_rx) = channel();

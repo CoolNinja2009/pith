@@ -345,14 +345,18 @@ impl Config {
         Self { apps, ..config }.validate()
     }
 
+    pub fn with_apps(apps: &'static AppCatalog) -> Self {
+        Self {
+            apps,
+            ..Self::default()
+        }
+    }
+
     pub fn load(path: &Path, apps: &'static AppCatalog) -> Result<Self, String> {
         match read(path)? {
             Some(source) => Self::from_toml(&source, apps),
             None => {
-                let config = Self {
-                    apps,
-                    ..Self::default()
-                };
+                let config = Self::with_apps(apps);
                 let _ = write_atomically(path, &config.to_toml());
                 Ok(config)
             }
