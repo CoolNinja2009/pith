@@ -2,6 +2,7 @@ mod buffer;
 mod canvas;
 mod chrome;
 mod control;
+mod dialog;
 mod font;
 mod hover;
 mod keycap;
@@ -21,6 +22,7 @@ pub use control::{
     BUTTON_HEIGHT, ChipState, FOCUS_MARGIN, Look, Parent, SLIDER_WIDTH, Seam, Surface,
     TOGGLE_HEIGHT, Tone, button_width, draw, expand, paint_backdrop, segment_width, toggle_width,
 };
+pub use dialog::confirm_warning;
 pub use font::gdi_font;
 pub use hover::attach as track_hover;
 pub use keycap::{KEYCAP_HEIGHT, key_labels, keycaps, keycaps_width};

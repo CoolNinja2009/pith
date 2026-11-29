@@ -4,6 +4,7 @@ mod inbox;
 mod keyboard;
 mod preferences;
 mod presenter;
+mod stats;
 mod style;
 
 use std::path::PathBuf;
