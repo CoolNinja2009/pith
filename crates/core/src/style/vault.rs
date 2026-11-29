@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
 use super::memory::{Sample, StyleMemory};
-use crate::Config;
 use crate::config::stored::{aside_path, set_aside, write_private};
+use crate::{AppCatalog, Config};
 
 pub trait Vault: Send {
     fn seal(&self, plain: &[u8]) -> Result<Vec<u8>, String>;
@@ -24,13 +24,14 @@ impl Vault for PlainVault {
 pub struct StyleStore {
     path: PathBuf,
     vault: Box<dyn Vault>,
+    apps: &'static AppCatalog,
     memory: StyleMemory,
 }
 
-fn unseal(vault: &dyn Vault, bytes: &[u8]) -> Result<StyleMemory, String> {
+fn unseal(vault: &dyn Vault, bytes: &[u8], apps: &AppCatalog) -> Result<StyleMemory, String> {
     let plain = vault.open(bytes)?;
     let source = std::str::from_utf8(&plain).map_err(|error| error.to_string())?;
-    StyleMemory::parse(source)
+    StyleMemory::parse(source, apps)
 }
 
 fn remove_if_present(path: &Path) -> Result<(), String> {
@@ -41,9 +42,13 @@ fn remove_if_present(path: &Path) -> Result<(), String> {
 }
 
 impl StyleStore {
-    pub fn open(path: PathBuf, vault: Box<dyn Vault>) -> Result<Self, String> {
+    pub fn open(
+        path: PathBuf,
+        vault: Box<dyn Vault>,
+        apps: &'static AppCatalog,
+    ) -> Result<Self, String> {
         let memory = match std::fs::read(&path) {
-            Ok(bytes) => match unseal(vault.as_ref(), &bytes) {
+            Ok(bytes) => match unseal(vault.as_ref(), &bytes, apps) {
                 Ok(memory) => memory,
                 Err(_) => {
                     set_aside(&path)?;
@@ -56,6 +61,7 @@ impl StyleStore {
         Ok(Self {
             path,
             vault,
+            apps,
             memory,
         })
     }
@@ -65,14 +71,16 @@ impl StyleStore {
     }
 
     pub fn learn(&mut self, sample: Sample) -> Result<(), String> {
+        let apps = self.apps;
         self.update(|memory| {
-            memory.learn(sample);
+            memory.learn(sample, apps);
             true
         })
     }
 
     pub fn forget(&mut self, app: &str, text: &str) -> Result<(), String> {
-        self.update(|memory| memory.forget(app, text))
+        let apps = self.apps;
+        self.update(|memory| memory.forget(app, text, apps))
     }
 
     pub fn forget_blocked(&mut self, config: &Config) -> Result<bool, String> {

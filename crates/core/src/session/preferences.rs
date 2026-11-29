@@ -89,7 +89,7 @@ impl Preferences {
         let Some(path) = &self.config_path else {
             return;
         };
-        if let Err(error) = setting.persist(path) {
+        if let Err(error) = setting.persist(path, self.saved.apps) {
             log(&format!("settings not saved: {error}"));
         }
     }

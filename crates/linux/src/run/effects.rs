@@ -1,11 +1,10 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use pith_core::{
-    Action, Completion, Drawn, Event, Placement, TextStyle, inserts_by_paste, log, log_completion,
-};
+use pith_core::{Action, Completion, Drawn, Event, Placement, TextStyle, log, log_completion};
 
 use super::{App, InsertPolicy};
+use crate::apps::inserts_by_paste;
 use crate::error::{InsertError, Inserted, Target};
 use crate::x11::{Clipboard, PasteTarget};
 

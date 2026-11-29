@@ -1,6 +1,6 @@
 use std::str::FromStr;
 
-use pith_core::StyleMemory;
+use pith_core::{AppCatalog, StyleMemory};
 use serde::Deserialize;
 
 const SOURCES: [(&str, &str); 3] = [
@@ -56,7 +56,7 @@ impl Style {
 
     pub fn memory(self) -> StyleMemory {
         self.source()
-            .map(|source| StyleMemory::parse(source).expect("persona"))
+            .map(|source| StyleMemory::parse(source, &AppCatalog::EMPTY).expect("persona"))
             .unwrap_or_default()
     }
 

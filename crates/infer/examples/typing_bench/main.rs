@@ -9,8 +9,8 @@ use std::time::Instant;
 use cues::Mode;
 use personas::Style;
 use pith_core::{
-    After, Completer, Completion, Config, FieldParts, FieldSnapshot, Primer, RawCue, StyleMemory,
-    Surrounding, build, estimate_tokens,
+    After, AppCatalog, Completer, Completion, Config, FieldParts, FieldSnapshot, Primer, RawCue,
+    StyleMemory, Surrounding, build, estimate_tokens,
 };
 use pith_infer::{LlamaModelHandle, LlamaSession};
 use report::{
@@ -326,7 +326,7 @@ fn cases(options: &Options) -> Vec<Case> {
     let every = persona.memory.entries().iter().enumerate();
     for (index, entry) in every.step_by(LEAVE_ONE_OUT_EVERY) {
         let mut without = memory.clone();
-        without.forget(&entry.app, entry.sentence.as_str());
+        without.forget(&entry.app, entry.sentence.as_str(), &AppCatalog::EMPTY);
         cases.push(Case {
             sample: samples::notes(format!("loo-{index}"), entry.sentence.as_str()),
             memory: without,

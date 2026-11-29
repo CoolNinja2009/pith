@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::sentence::Sentence;
-use crate::{Config, app_name, same_app};
+use crate::{AppCatalog, Config, app_name};
 
 pub const CAPACITY: usize = 200;
 const VERSION: u32 = 1;
@@ -48,19 +48,20 @@ impl StyleMemory {
         self.entries.is_empty()
     }
 
-    pub fn learn(&mut self, sample: Sample) {
-        self.entries
-            .retain(|kept| !(kept.sentence == sample.sentence && same_app(&kept.app, &sample.app)));
+    pub fn learn(&mut self, sample: Sample, apps: &AppCatalog) {
+        self.entries.retain(|kept| {
+            !(kept.sentence == sample.sentence && apps.same_app(&kept.app, &sample.app))
+        });
         if self.entries.len() == CAPACITY {
             self.entries.remove(0);
         }
         self.entries.push(sample);
     }
 
-    pub fn forget(&mut self, app: &str, text: &str) -> bool {
+    pub fn forget(&mut self, app: &str, text: &str, apps: &AppCatalog) -> bool {
         let before = self.entries.len();
         self.entries
-            .retain(|kept| !(kept.sentence.as_str() == text && same_app(&kept.app, app)));
+            .retain(|kept| !(kept.sentence.as_str() == text && apps.same_app(&kept.app, app)));
         self.entries.len() != before
     }
 
@@ -74,7 +75,7 @@ impl StyleMemory {
         self.entries.clear();
     }
 
-    pub fn parse(source: &str) -> Result<Self, String> {
+    pub fn parse(source: &str, apps: &AppCatalog) -> Result<Self, String> {
         let document: Document = toml_edit::de::from_str(source).map_err(|e| e.to_string())?;
         if document.version != VERSION {
             return Err(format!("unknown style memory version {}", document.version));
@@ -82,7 +83,7 @@ impl StyleMemory {
         let mut memory = Self::default();
         for record in document.entry {
             if let Some(sentence) = Sentence::learnable(&record.text) {
-                memory.learn(Sample::new(sentence, &record.app));
+                memory.learn(Sample::new(sentence, &record.app), apps);
             }
         }
         Ok(memory)

@@ -4,6 +4,7 @@ use std::sync::Arc;
 use pith_core::{Event, Sample, StyleMemory, StyleStore, log};
 
 use super::App;
+use crate::apps::APPS;
 use crate::settings::StyleLine;
 use crate::system::vault::DpapiVault;
 
@@ -14,7 +15,7 @@ pub struct Style(Option<StyleStore>);
 impl Style {
     pub fn open(data_dir: Option<&Path>) -> Self {
         let store = data_dir.and_then(|dir| {
-            StyleStore::open(dir.join(STYLE_FILE), Box::new(DpapiVault))
+            StyleStore::open(dir.join(STYLE_FILE), Box::new(DpapiVault), &APPS)
                 .inspect_err(|error| log(&format!("style not loaded, not learning: {error}")))
                 .ok()
         });
