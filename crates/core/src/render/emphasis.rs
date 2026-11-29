@@ -1,7 +1,8 @@
 use std::ops::Range;
 
+use super::layout::Line;
 use super::scene::{Placed, Point};
-use crate::{Line, strong_span};
+use crate::strong_span;
 
 pub struct Emphasis(Vec<Option<(i32, i32)>>);
 

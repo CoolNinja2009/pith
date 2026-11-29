@@ -2,7 +2,8 @@ use unicode_segmentation::UnicodeSegmentation;
 
 use super::{Action, Engine, Phase};
 use crate::context::field::FieldKey;
-use crate::{FieldSnapshot, check, continue_window};
+use crate::text::continue_window;
+use crate::{FieldSnapshot, check};
 
 fn is_grapheme_boundary(text: &str, index: usize) -> bool {
     index == text.len() || text.grapheme_indices(true).any(|(start, _)| start == index)
