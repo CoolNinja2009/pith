@@ -1,3 +1,5 @@
+<img src="assets/icon.svg" width="72" height="72" alt="Pith logo">
+
 # Pith
 
 Local autocomplete for every text box. Pause while you type and Pith shows the rest of your sentence in grey at the caret.
@@ -18,7 +20,8 @@ Pith needs a CPU with AVX2 (most PCs since 2015).
 
 ## Privacy
 
-- What you type is read from the focused field only, kept in memory, never saved or sent.
+- What you type is read from the focused field and the labels around it, kept in memory, never sent.
+- Your style is off until you turn it on. Then the sentences stay on this PC, encrypted on Windows.
 - The network is used once for the model download, and for update checks you start yourself.
 - Password fields, password managers and sign-in screens are never read.
 - On Windows there is no keyboard hook, so Pith never sees your keystrokes.
