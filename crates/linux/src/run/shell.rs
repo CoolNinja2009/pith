@@ -1,4 +1,4 @@
-use pith_core::{Model, Preferences, SkipReason, TrayView};
+use pith_core::{Model, Preferences, Standing};
 
 use super::App;
 use crate::host::{Shown, Tray};
@@ -6,11 +6,8 @@ use crate::host::{Shown, Tray};
 pub(super) struct Shell {
     tray: Option<Tray>,
     shown: Option<Shown>,
-    model: Model,
+    pub(super) standing: Standing,
     reported: Option<String>,
-    pub(super) skip: Option<SkipReason>,
-    notice: Option<String>,
-    app: Option<String>,
     pub(super) auto_paused: Vec<String>,
     pub(super) welcome_due: bool,
 }
@@ -20,11 +17,8 @@ impl Shell {
         Self {
             tray,
             shown: None,
-            model: Model::Loading,
+            standing: Standing::new(notice),
             reported: None,
-            skip: None,
-            notice,
-            app: None,
             auto_paused: Vec::new(),
             welcome_due: false,
         }
@@ -38,15 +32,11 @@ impl Shell {
         self.tray = Some(tray);
     }
 
-    pub(super) fn app(&self) -> Option<&str> {
-        self.app.as_deref()
-    }
-
     pub(super) fn set_model(&mut self, model: Model) {
         if model == Model::Ready {
             self.reported = None;
         }
-        self.model = model;
+        self.standing.set_model(model);
     }
 
     pub(super) fn is_new_failure(&mut self, error: &str) -> bool {
@@ -57,25 +47,10 @@ impl Shell {
         fresh
     }
 
-    pub(super) fn set_app(&mut self, app: &str) {
-        if self.app.as_deref() != Some(app) {
-            self.app = Some(app.to_string());
-        }
-    }
-
-    pub(super) fn status_line(&self, prefs: &Preferences) -> String {
-        prefs.status_line(&self.model, self.skip, self.notice.as_deref())
-    }
-
     pub(super) fn show(&mut self, prefs: &Preferences) {
         let Some(tray) = &self.tray else { return };
         let shown = Shown {
-            view: TrayView {
-                status: self.status_line(prefs),
-                active: prefs.enabled(),
-                pause: prefs.shown_pause(),
-                foreground: self.app.as_deref().map(|name| prefs.foreground_app(name)),
-            },
+            view: self.standing.tray_view(prefs),
             auto_paused: self.auto_paused.clone(),
         };
         if self.shown.as_ref() == Some(&shown) {

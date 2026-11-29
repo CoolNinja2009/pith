@@ -88,7 +88,7 @@ impl App {
     pub(super) fn dispatch(&mut self, event: Event) {
         let actions = self.engine.handle(event);
         self.apply(actions);
-        self.shell.skip = self.engine.skip();
+        self.shell.standing.set_skip(self.engine.skip());
         self.refresh();
     }
 
