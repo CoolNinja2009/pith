@@ -1,4 +1,4 @@
-use pith_core::{init_log, log};
+use pith_core::{Observer, init_log, log};
 use pith_windows::{
     APPS, BACKGROUND_FLAG, Inbound, Inbox, InsertMode, Options, Source, Start,
     ensure_start_menu_shortcut, hardware, refresh_start_with_windows, reveal_running_instance, run,
@@ -57,7 +57,7 @@ fn start() -> Result<(), String> {
         tray: true,
         poll_ms: POLL_MS,
         config_path: Some(paths.config.clone()),
-        observer: None,
+        observer: Observer::default(),
         global_keys: true,
         start,
         data_dir: Some(dirs.data_local_dir().to_path_buf()),

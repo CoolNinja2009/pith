@@ -67,7 +67,7 @@ impl App {
             open_config(path, self.prefs.saved());
         }
         if !self.shell.has_tray() {
-            notify(self.shell.status_line(&self.prefs));
+            notify(self.shell.standing.status_line(&self.prefs));
         }
     }
 
@@ -89,6 +89,7 @@ impl App {
     fn change_foreground_app(&mut self) {
         let Some(setting) = self
             .shell
+            .standing
             .app()
             .and_then(|app| self.prefs.saved().switch_app(app))
         else {

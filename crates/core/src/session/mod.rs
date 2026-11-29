@@ -1,6 +1,8 @@
 pub(crate) mod copy;
+pub(crate) mod observer;
 pub(crate) mod pause;
 pub(crate) mod preferences;
+pub(crate) mod standing;
 pub(crate) mod stats;
 pub(crate) mod status;
 pub(crate) mod tray;

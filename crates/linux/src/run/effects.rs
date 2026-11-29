@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use pith_core::{Action, Completion, Drawn, Event, Placement, TextStyle, log, log_completion};
+use pith_core::{Action, Completion, Event, Observer, log, log_completion};
 
 use super::{App, InsertPolicy};
 use crate::apps::inserts_by_paste;
@@ -17,8 +17,7 @@ struct Inserting {
 
 pub(super) struct Effects {
     policy: InsertPolicy,
-    #[cfg(feature = "e2e")]
-    observer: Option<std::sync::mpsc::Sender<Action>>,
+    observer: Observer,
     clipboard: Option<Clipboard>,
     inserting: VecDeque<Inserting>,
     started: Option<Instant>,
@@ -27,56 +26,16 @@ pub(super) struct Effects {
 impl Effects {
     pub(super) fn new(
         policy: InsertPolicy,
-        #[cfg(feature = "e2e")] observer: Option<std::sync::mpsc::Sender<Action>>,
+        observer: Observer,
         clipboard: Option<Clipboard>,
     ) -> Self {
         Self {
             policy,
-            #[cfg(feature = "e2e")]
             observer,
             clipboard,
             inserting: VecDeque::new(),
             started: None,
         }
-    }
-
-    #[cfg(feature = "e2e")]
-    fn observe(&self, action: &Action) {
-        if let Some(observer) = &self.observer {
-            let _ = observer.send(action.clone());
-        }
-    }
-
-    #[cfg(not(feature = "e2e"))]
-    fn observe(&self, _action: &Action) {}
-
-    #[cfg(feature = "e2e")]
-    fn observe_shown(
-        &self,
-        outcome: Drawn,
-        cuts: Vec<String>,
-        placement: Placement,
-        style: TextStyle,
-    ) {
-        if let Drawn::Shown(index) = outcome
-            && let Some(cut) = cuts.into_iter().nth(index)
-        {
-            self.observe(&Action::Show {
-                cuts: vec![cut],
-                placement,
-                style,
-            });
-        }
-    }
-
-    #[cfg(not(feature = "e2e"))]
-    fn observe_shown(
-        &self,
-        _outcome: Drawn,
-        _cuts: Vec<String>,
-        _placement: Placement,
-        _style: TextStyle,
-    ) {
     }
 
     pub(super) fn inserting(&self, limit: Duration) -> bool {
@@ -130,16 +89,14 @@ impl App {
     pub(super) fn dispatch(&mut self, event: Event) {
         let actions = self.engine.handle(event);
         self.apply(actions);
-        self.shell.skip = self.engine.skip();
+        self.shell.standing.set_skip(self.engine.skip());
         self.refresh();
     }
 
     fn apply(&mut self, actions: Vec<Action>) {
         let mut drawn = None;
         for action in actions {
-            if !matches!(action, Action::Show { .. }) {
-                self.effects.observe(&action);
-            }
+            self.effects.observer.observe(&action);
             match action {
                 Action::ScheduleDebounce {
                     generation,
@@ -162,7 +119,9 @@ impl App {
                     style,
                 } => {
                     let outcome = self.overlay.show(&cuts, placement, &style);
-                    self.effects.observe_shown(outcome, cuts, placement, style);
+                    self.effects
+                        .observer
+                        .observe_shown(outcome, cuts, placement, style);
                     drawn = Some(outcome);
                 }
                 Action::CheckSpelling { .. }

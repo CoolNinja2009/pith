@@ -94,11 +94,14 @@ impl App {
     }
 
     fn change_foreground_app(&mut self) {
-        let Some(app) = self.presenter.foreground_app() else {
+        let Some(setting) = self
+            .presenter
+            .standing
+            .app()
+            .and_then(|app| self.prefs.saved().switch_app(app))
+        else {
             return;
         };
-        if let Some(setting) = self.prefs.saved().switch_app(&app) {
-            self.change(setting);
-        }
+        self.change(setting);
     }
 }

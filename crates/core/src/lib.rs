@@ -39,8 +39,10 @@ pub use render::scene::{
 };
 pub use render::shading::{Pill, PillStyle, Scheme, Shading};
 pub use session::copy::duration;
+pub use session::observer::Observer;
 pub use session::pause::{Pause, PauseSpan, Pauses};
 pub use session::preferences::Preferences;
+pub use session::standing::Standing;
 pub use session::stats::{Counts, Day, HISTORY_DAYS, Ledger, Stats};
 pub use session::status::{Model, Status};
 pub use session::tray::{
