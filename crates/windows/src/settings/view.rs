@@ -127,7 +127,7 @@ fn paint_sidebar(canvas: &Canvas, model: &Model, layout: &Layout) {
         );
         canvas.fill(edge, palette.card_stroke);
     }
-    paint_wordmark(canvas, model.scale, layout.brand, palette);
+    paint_wordmark(canvas, model.scale, layout.brand, &model.theme);
     let (bounds, version) = &layout.version;
     canvas.text(
         *bounds,

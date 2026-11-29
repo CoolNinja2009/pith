@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use pith_core::{Look, render_mark};
+use pith_core::{Geometry, Look, MARK_GRID, Rgb, render_mark};
 use pith_windows::Taskbar;
 use pith_windows::brand;
 
@@ -8,7 +8,8 @@ mod common;
 
 use common::png;
 
-const ICON_PATH: &str = "assets/pith.ico";
+const ICO_PATHS: [&str; 2] = ["assets/pith.ico", "site/public/favicon.ico"];
+const SVG_PATHS: [&str; 2] = ["assets/icon.svg", "site/public/favicon.svg"];
 const SHOTS_DIR: &str = "target/brand-shots";
 const ICON_SIZES: [u32; 6] = [16, 20, 24, 32, 48, 256];
 const TRAY_SIZES: [u32; 5] = [16, 20, 24, 28, 32];
@@ -42,6 +43,53 @@ fn ico(look: &Look) -> Vec<u8> {
         out.extend(data);
     }
     out
+}
+
+fn hex(color: Rgb) -> String {
+    format!("#{:06X}", color.0)
+}
+
+fn svg(look: &Look) -> String {
+    let Geometry { tile, stem, bowl } = Geometry::tile(MARK_GRID);
+    let plate = look.plate.map_or(String::new(), |plate| {
+        format!(
+            r#"<rect class="plate" width="{}" height="{}" rx="{}" fill="{}"/>"#,
+            tile.width,
+            tile.height,
+            tile.radius,
+            hex(plate)
+        )
+    });
+    format!(
+        concat!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {grid} {grid}" width="{grid}" height="{grid}" role="img" aria-label="Pith">"#,
+            "{plate}",
+            r#"<circle class="bowl" cx="{}" cy="{}" r="{}" fill="none" stroke="{}" stroke-width="{}"/>"#,
+            r#"<rect class="stem" x="{}" y="{}" width="{}" height="{}" rx="{}" fill="{}"/>"#,
+            "</svg>
+"
+        ),
+        bowl.x,
+        bowl.y,
+        bowl.radius,
+        hex(look.bowl),
+        bowl.width,
+        stem.x,
+        stem.y,
+        stem.width,
+        stem.height,
+        stem.radius,
+        hex(look.stem),
+        grid = MARK_GRID,
+        plate = plate,
+    )
+}
+
+fn write_all(paths: &[&str], contents: &[u8]) {
+    for path in paths {
+        std::fs::write(path, contents).unwrap();
+        println!("{path}");
+    }
 }
 
 fn blend(pixel: &[u8], background: [u8; 4]) -> [u8; 4] {
@@ -89,8 +137,8 @@ fn sheet(name: &str, rows: &[([u8; 4], Look)], sizes: &[u32]) {
 
 fn main() {
     std::fs::create_dir_all(SHOTS_DIR).unwrap();
-    std::fs::write(ICON_PATH, ico(&brand::APP)).unwrap();
-    println!("{ICON_PATH}");
+    write_all(&ICO_PATHS, &ico(&brand::APP));
+    write_all(&SVG_PATHS, svg(&brand::APP).as_bytes());
     let tray = [
         (LIGHT, brand::tray(Taskbar::Light, true)),
         (DARK, brand::tray(Taskbar::Dark, true)),

@@ -1,8 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="Pith">
-  <rect width="256" height="256" rx="56.32" fill="#1C1814"/>
-  <g stroke-width="28" stroke-linecap="round">
-    <line x1="55" y1="60" x2="55" y2="196" stroke="#F5A04A"/>
-    <line x1="105" y1="128" x2="157" y2="128" stroke="#DAD2C6"/>
-    <circle cx="201" cy="128" r="14" fill="#8C867D" stroke="none"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Pith"><rect class="plate" width="64" height="64" rx="14" fill="#1C1814"/><circle class="bowl" cx="34" cy="27" r="10" fill="none" stroke="#A39A8E" stroke-width="8"/><rect class="stem" x="16" y="13" width="9" height="40" rx="4.5" fill="#F5A04A"/></svg>

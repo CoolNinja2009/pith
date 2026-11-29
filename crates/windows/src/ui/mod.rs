@@ -1,3 +1,4 @@
+pub mod brand;
 mod buffer;
 mod canvas;
 mod chrome;
@@ -29,7 +30,7 @@ pub use opaque::make_opaque;
 pub use shape::Corner;
 pub use skin::request_draw;
 pub use slot::Slot;
-pub use theme::{INK, Mode, Rgb, Taskbar, Theme, colorref, force_dark_theme};
+pub use theme::{Mode, Rgb, Taskbar, Theme, colorref, force_dark_theme};
 pub use widgets::{NAV_PAD, chip_width, slider_fraction_at};
 
 use windows::Win32::Foundation::{LPARAM, WPARAM};

@@ -31,6 +31,6 @@ pub use system::rival::Rival;
 pub use system::shortcut::ensure_start_menu_shortcut;
 pub use system::util::{hardware, open_path, single_instance};
 pub use system::vault::DpapiVault;
-pub use tray::brand;
+pub use ui::brand;
 #[doc(hidden)]
 pub use ui::{Taskbar, force_dark_theme};
