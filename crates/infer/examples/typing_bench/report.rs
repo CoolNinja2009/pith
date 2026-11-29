@@ -11,6 +11,7 @@ pub struct Prompt {
 }
 
 pub struct Record {
+    pub sample: String,
     pub position: usize,
     pub before: String,
     pub after: After,
@@ -262,54 +263,133 @@ pub fn print_estimator(name: &str, stats: &Stats) {
     );
 }
 
-const MEAN_THRESHOLDS: [f32; 10] = [
-    f32::NEG_INFINITY,
-    -3.0,
-    -2.5,
-    -2.0,
-    -1.6,
-    -1.2,
-    -1.0,
-    -0.8,
-    -0.6,
-    -0.4,
-];
+const FIRST_THRESHOLDS: [f32; 9] = [-3.0, -2.5, -2.0, -1.5, -1.2, -1.0, -0.8, -0.6, -0.4];
 const WORD_LIMITS: [usize; 7] = [2, 3, 4, 6, 8, 12, 16];
 
+#[derive(Default)]
+struct Tally {
+    shown: usize,
+    wrong: usize,
+    word_right: usize,
+    saved: usize,
+    shown_chars: usize,
+}
+
+impl Tally {
+    fn add(&mut self, shown: &Shown, rest: &str) {
+        let word = next_word(&shown.text);
+        self.shown += 1;
+        self.wrong += usize::from(shown.wrong());
+        self.word_right += usize::from(!word.trim().is_empty() && rest.starts_with(word));
+        self.saved += shown.accepted;
+        self.shown_chars += shown.text.chars().count();
+    }
+}
+
 fn sweep_row(label: String, records: &[Record], config: &Config) {
-    let (mut shown, mut exact, mut wrong, mut saved, mut shown_chars) = (0, 0, 0, 0, 0);
+    let (mut all, mut start, mut middle) = (Tally::default(), Tally::default(), Tally::default());
     for record in records {
-        let Some(s) = show(record, config) else {
+        let Some(shown) = show(record, config) else {
             continue;
         };
-        shown += 1;
-        saved += s.accepted;
-        shown_chars += s.text.chars().count();
-        if s.wrong() {
-            wrong += 1;
-        } else if s.exact() {
-            exact += 1;
-        }
+        all.add(&shown, &record.rest);
+        let part = if split_partial(&record.before).1.trim().is_empty() {
+            &mut start
+        } else {
+            &mut middle
+        };
+        part.add(&shown, &record.rest);
     }
     println!(
-        "{label:<18} shown {shown:>4}  exact {exact:>4}  wrong {wrong:>4}  wrong% {:>5.1}  saved-chars/request {:>5.2}  saved/shown chars {:>5.1}%",
-        ratio(wrong, shown),
-        saved as f64 / records.len().max(1) as f64,
-        ratio(saved, shown_chars),
+        "{label:<20} shown {:>4} wrong% {:>5.1} word-right% {:>5.1} saved/req {:>5.2} saved/shown {:>5.1}% | start {:>4} {:>5.1}% | mid {:>4} {:>5.1}%",
+        all.shown,
+        ratio(all.wrong, all.shown),
+        ratio(all.word_right, all.shown),
+        all.saved as f64 / records.len().max(1) as f64,
+        ratio(all.saved, all.shown_chars),
+        start.shown,
+        ratio(start.word_right, start.shown),
+        middle.shown,
+        ratio(middle.word_right, middle.shown),
     );
+}
+
+const CONTEXT_FLOORS: [usize; 4] = [4, 8, 12, 16];
+const WORD_END_THRESHOLDS: [f32; 6] = [f32::NEG_INFINITY, -3.0, -2.5, -2.0, -1.5, -1.0];
+const GROUPS: [(&str, &[&str]); 4] = [
+    ("de/es", &["german", "spanish"]),
+    ("hindi", &["hindi"]),
+    ("cjk", &["japanese", "chinese"]),
+    ("english", &[]),
+];
+
+fn group_of(sample: &str) -> &'static str {
+    GROUPS
+        .iter()
+        .find(|(_, names)| names.contains(&sample))
+        .map_or("english", |(group, _)| group)
+}
+
+fn group_row(label: String, records: &[Record], config: &Config) {
+    let mut line = format!("{label:<20}");
+    for (group, _) in GROUPS {
+        let mut tally = Tally::default();
+        for record in records
+            .iter()
+            .filter(|record| group_of(&record.sample) == group)
+        {
+            if let Some(shown) = show(record, config) {
+                tally.add(&shown, &record.rest);
+            }
+        }
+        line += &format!(
+            " | {group} shown {:>4} wrong% {:>5.1} saved/shown {:>5.1}%",
+            tally.shown,
+            ratio(tally.wrong, tally.shown),
+            ratio(tally.saved, tally.shown_chars)
+        );
+    }
+    println!("{line}");
 }
 
 pub fn print_sweep(records: &[Record], config: &Config) {
     println!(
-        "\nsweep over {} requests at fixed positions (post hoc, same completions)",
+        "
+sweep over {} requests at fixed positions (post hoc, same completions)",
         records.len()
     );
-    for threshold in MEAN_THRESHOLDS {
+    for threshold in FIRST_THRESHOLDS {
         let tuned = Config {
-            min_mean_logprob: threshold,
+            min_first_word_logprob: threshold,
             ..config.clone()
         };
-        sweep_row(format!("min_mean {threshold}"), records, &tuned);
+        sweep_row(format!("min_first {threshold}"), records, &tuned);
+    }
+    for threshold in WORD_END_THRESHOLDS {
+        let tuned = Config {
+            min_word_end_logprob: threshold,
+            ..config.clone()
+        };
+        group_row(format!("word_end {threshold}"), records, &tuned);
+    }
+    for floor in CONTEXT_FLOORS {
+        let early: Vec<&Record> = records
+            .iter()
+            .filter(|record| record.before.trim().chars().count() < floor)
+            .collect();
+        let mut tally = Tally::default();
+        for record in &early {
+            if let Some(shown) = show(record, config) {
+                tally.add(&shown, &record.rest);
+            }
+        }
+        println!(
+            "context under {floor:>2}: requests {:>4} shown {:>4} wrong% {:>5.1} saved/shown {:>5.1}%",
+            early.len(),
+            tally.shown,
+            ratio(tally.wrong, tally.shown),
+            ratio(tally.saved, tally.shown_chars)
+        );
     }
     for words in WORD_LIMITS {
         let tuned = Config {

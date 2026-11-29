@@ -55,7 +55,7 @@ pub(crate) fn offer_and_apply(rig: &mut Rig) {
     let field = rig.a;
     for (mode, through_clipboard) in [("selection insert", false), ("clipboard paste", true)] {
         THROUGH_CLIPBOARD.store(through_clipboard, Ordering::SeqCst);
-        finish_word(rig, field, "I think teh");
+        finish_word(rig, field, "Honestly, I think teh");
         let offer = wait_for_offer(rig);
         rig.check(
             &format!("typo ({mode}): a misspelled word is offered its correction"),
@@ -83,8 +83,8 @@ pub(crate) fn offer_and_apply(rig: &mut Rig) {
         rig.check(
             &format!("typo ({mode}): accept replaces exactly the word and keeps the boundary"),
             replaced(&seen).is_some_and(|c| c.word == "teh")
-                && text == "I think the "
-                && before == "I think teh ",
+                && text == "Honestly, I think the "
+                && before == "Honestly, I think teh ",
             format!("before {before:?}, after {text:?}"),
         );
         let snapshot = rig.read(field);
@@ -92,7 +92,7 @@ pub(crate) fn offer_and_apply(rig: &mut Rig) {
             &format!("typo ({mode}): the caret ends after the boundary with nothing selected"),
             snapshot
                 .as_ref()
-                .is_some_and(|s| s.before == "I think the " && !s.has_selection),
+                .is_some_and(|s| s.before == "Honestly, I think the " && !s.has_selection),
             format!("{:?}", snapshot.map(|s| (s.before, s.has_selection))),
         );
         rig.check(
@@ -104,7 +104,7 @@ pub(crate) fn offer_and_apply(rig: &mut Rig) {
             &format!("typo ({mode}): completions resume after the fix"),
             requests(&seen)
                 .first()
-                .is_some_and(|request| request.prompt.ends_with("I think the")),
+                .is_some_and(|request| request.prompt.ends_with("Honestly, I think the")),
             format!("{:?}", requests(&seen)),
         );
         let undone = send(field.edit, EM_UNDO, 0, 0) != 0;

@@ -266,10 +266,12 @@ fn typing_inside_a_grapheme_requests_again() {
     let mut engine = Engine::new(Config::default());
     suggest(
         &mut engine,
-        "Hello \u{928}\u{92e}",
+        "Good morning, \u{928}\u{92e}",
         "\u{938}\u{94d}\u{924}\u{947}",
     );
-    let out = engine.handle(Event::Field(Some(field("Hello \u{928}\u{92e}\u{938}"))));
+    let out = engine.handle(Event::Field(Some(field(
+        "Good morning, \u{928}\u{92e}\u{938}",
+    ))));
     assert!(
         !out.iter().any(|a| matches!(a, Action::Show { .. })),
         "{out:?}"
@@ -381,5 +383,5 @@ fn dismiss_in_one_field_survives_another_field_with_other_text() {
     other.field_id = 2;
     engine.handle(Event::Field(Some(other)));
     let out = engine.handle(Event::Field(Some(field("Please sign the"))));
-    assert!(out.is_empty(), "{out:?}");
+    assert!(kinds(&out).is_empty(), "{out:?}");
 }

@@ -13,7 +13,9 @@ use pith_core::{
     average_logprob, exceeds_words, sentence_end,
 };
 
-use crate::sampling::{consistent_with_prefix, log_sum_exp, reusable_prefix, valid_utf8_prefix};
+use crate::sampling::{
+    FirstWord, consistent_with_prefix, log_sum_exp, reusable_prefix, valid_utf8_prefix,
+};
 use crate::slots::Slots;
 
 const BATCH: usize = 64;
@@ -89,6 +91,17 @@ impl LlamaModelHandle {
         let mut tokens = vocab.tokenize(prompt.as_bytes(), true, false);
         if tokens.is_empty() {
             tokens = vocab.tokenize(b"\n", false, false);
+        }
+        tokens
+    }
+
+    fn prompt_tokens(&self, request: &CompletionRequest, context: usize) -> Vec<LlamaToken> {
+        let mut tokens = self.tokenize(&request.prompt);
+        let budget = context.saturating_sub(request.max_tokens + 16).max(1);
+        if tokens.len() > budget {
+            let step = (budget / 2).max(1);
+            let excess = tokens.len() - budget;
+            tokens.drain(..excess.div_ceil(step) * step);
         }
         tokens
     }
@@ -197,21 +210,14 @@ impl Completer for LlamaSession<'_> {
             batch,
         } = self;
         let slot = slots.acquire(request.field_id, || handle.slot(*threads, *context_tokens))?;
-        let mut tokens = handle.tokenize(&request.prompt);
-        let budget = (slot.ctx.n_ctx() as usize)
-            .saturating_sub(request.max_tokens + 16)
-            .max(1);
-        if tokens.len() > budget {
-            let step = (budget / 2).max(1);
-            let excess = tokens.len() - budget;
-            tokens.drain(..excess.div_ceil(step) * step);
-        }
+        let tokens = handle.prompt_tokens(request, slot.ctx.n_ctx() as usize);
         let Some(evaluated) = slot.evaluate(batch, &tokens, cancelled)? else {
             return Ok(Completion::cancelled(0));
         };
         let mut remaining: Vec<u8> = request.forced_prefix.as_bytes().to_vec();
         let mut output: Vec<u8> = Vec::new();
         let mut logprob_sum = 0.0f32;
+        let mut first_word = FirstWord::default();
         let mut scored = 0usize;
         let mut produced = 0usize;
         let mut logits_index = batch.n_tokens() - 1;
@@ -240,6 +246,7 @@ impl Completer for LlamaSession<'_> {
             }
             awaiting_space = false;
             let forced = !remaining.is_empty();
+            let written = output.len();
             if forced {
                 if piece.len() >= remaining.len() {
                     output.extend_from_slice(&piece[remaining.len()..]);
@@ -248,12 +255,13 @@ impl Completer for LlamaSession<'_> {
                     remaining.drain(..piece.len());
                 }
             } else {
-                if scored > 0 && logprob < request.min_token_logprob {
+                if scored > 0 && logprob < request.min_continue_logprob {
                     break StopReason::LowConfidence;
                 }
                 output.extend_from_slice(&piece);
             }
             if !forced || remaining.is_empty() && !output.is_empty() {
+                first_word.add(&output[..written], &piece, logprob);
                 logprob_sum += logprob;
                 scored += 1;
             }
@@ -278,9 +286,26 @@ impl Completer for LlamaSession<'_> {
         Ok(Completion {
             text,
             mean_logprob: average_logprob(logprob_sum, scored),
+            first_word_logprob: first_word.mean(),
             tokens: produced,
             prompt_tokens_evaluated: evaluated,
             stop,
         })
+    }
+
+    fn warm(&mut self, request: &CompletionRequest) {
+        let Self {
+            handle,
+            threads,
+            context_tokens,
+            slots,
+            batch,
+        } = self;
+        let Ok(slot) = slots.acquire(request.field_id, || handle.slot(*threads, *context_tokens))
+        else {
+            return;
+        };
+        let tokens = handle.prompt_tokens(request, slot.ctx.n_ctx() as usize);
+        let _ = slot.evaluate(batch, &tokens, &|| false);
     }
 }

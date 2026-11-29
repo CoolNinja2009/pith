@@ -58,10 +58,10 @@ fn config_round_trips_through_toml() {
             debounce_ms: rng.below(5_001) as u64,
             max_tokens: 1 + rng.below(512),
             max_words: 1 + rng.below(32),
-            min_token_logprob: -(rng.below(1000) as f32) / 7.0,
-            min_mean_logprob: -(rng.below(1000) as f32) / 3.0,
+            min_continue_logprob: -(rng.below(1000) as f32) / 7.0,
+            min_first_word_logprob: -(rng.below(1000) as f32) / 3.0,
             context_chars: 1 + rng.below(4000),
-            min_chars_before: rng.below(20),
+            min_context_chars: rng.below(20),
             blocked_apps: (0..rng.below(4)).map(|_| text(&mut rng, 3)).collect(),
             remote_url: rng
                 .chance(30)

@@ -28,6 +28,29 @@ pub fn valid_utf8_prefix(bytes: &[u8]) -> &str {
     }
 }
 
+#[derive(Default)]
+pub struct FirstWord {
+    sum: f32,
+    count: usize,
+    done: bool,
+}
+
+impl FirstWord {
+    pub fn add(&mut self, written: &[u8], piece: &[u8], logprob: f32) {
+        let started = written.iter().any(|byte| !byte.is_ascii_whitespace());
+        if self.done || started && piece.first().is_some_and(u8::is_ascii_whitespace) {
+            self.done = true;
+            return;
+        }
+        self.sum += logprob;
+        self.count += 1;
+    }
+
+    pub fn mean(&self) -> Option<f32> {
+        (self.count > 0).then(|| self.sum / self.count as f32)
+    }
+}
+
 fn common_prefix_len<T: PartialEq>(a: &[T], b: &[T]) -> usize {
     a.iter().zip(b).take_while(|(x, y)| x == y).count()
 }

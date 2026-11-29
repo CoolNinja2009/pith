@@ -10,12 +10,13 @@ Every setting lives in `%APPDATA%\Pith\config\config.toml`. An invalid value is 
 | `threads` | 0 | 0 = half the logical cores, at most 4 |
 | `context_tokens` | 1024 | model context; at most 16384 and at least `max_tokens` + 64 |
 | `context_chars` | 1200 | characters before the caret used as the prompt |
-| `min_chars_before` | 3 | characters needed before suggesting automatically |
+| `min_context_chars` | 12 | characters of text before the caret needed before suggesting automatically |
 | `debounce_ms` | 120 | pause before asking the model |
 | `max_words` | 6 | longest suggestion; set by Suggestion length |
 | `max_tokens` | 16 | token budget for one suggestion; set by Suggestion length |
-| `min_mean_logprob` | -1.6 | confidence gate; raise it for fewer, safer suggestions. A remote server that returns no logprobs has unknown confidence, so this gate lets its suggestions through |
-| `min_token_logprob` | -3.5 | a suggestion stops at the first token below this |
+| `min_first_word_logprob` | -1.0 | confidence the model needs in the first word before it suggests a new word; raise it for fewer, safer suggestions. A remote server that returns no logprobs has unknown confidence, so this gate lets its suggestions through |
+| `min_word_end_logprob` | -inf | the same gate for finishing a word you have started typing; off by default because the letters you typed already narrow it down. Scripts written without spaces (Chinese, Japanese, Thai) always use `min_first_word_logprob` |
+| `min_continue_logprob` | -1.5 | a suggestion stops at the first later token below this, so it ends before the model starts guessing |
 | `ghost_opacity` | 50 | ghost text strength, 10 to 100 percent; raised automatically to keep 3:1 contrast |
 | `trigger_mode` | auto | `auto` suggests as you pause; `manual` only on the force-trigger key |
 | `accept_keys` | ["Tab"] | keys that accept the whole suggestion, e.g. `["Tab", "Right"]` (Right accepts only at the end of the text) |

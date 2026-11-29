@@ -63,4 +63,6 @@ pub trait Completer {
         request: &CompletionRequest,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Completion, String>;
+
+    fn warm(&mut self, _request: &CompletionRequest) {}
 }

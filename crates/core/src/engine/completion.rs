@@ -2,7 +2,10 @@ use std::time::Instant;
 
 use super::show::Shown;
 use super::{Action, Engine, Phase};
-use crate::{Completion, Primer, TriggerMode, build, check, suggestion};
+use crate::context::policy::enough_context;
+use crate::{
+    Completion, CompletionRequest, FieldSnapshot, Primer, TriggerMode, build, check, suggestion,
+};
 
 impl Engine {
     pub(super) fn schedule(&mut self, out: &mut Vec<Action>) {
@@ -18,6 +21,7 @@ impl Engine {
             || self.config.trigger_mode == TriggerMode::Manual
             || field.placement.is_none()
             || check(field, &self.config).is_err()
+            || !enough_context(field, &self.config)
             || self.ignores.is_paused(&field.app)
         {
             return;
@@ -45,12 +49,16 @@ impl Engine {
         self.phase = Phase::Requested;
         out.push(Action::StartCompletion {
             generation,
-            request: build(
-                field,
-                &self.config,
-                &Primer::select(&self.style, field, &self.config),
-            ),
+            request: self.request(field),
         });
+    }
+
+    pub(super) fn request(&self, field: &FieldSnapshot) -> CompletionRequest {
+        build(
+            field,
+            &self.config,
+            &Primer::select(&self.style, field, &self.config),
+        )
     }
 
     pub(super) fn on_completed(

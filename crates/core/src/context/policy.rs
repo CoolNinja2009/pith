@@ -17,6 +17,10 @@ pub fn check(field: &FieldSnapshot, config: &Config) -> Result<(), SkipReason> {
     evaluate(field, config, false)
 }
 
+pub fn enough_context(field: &FieldSnapshot, config: &Config) -> bool {
+    field.before.trim().chars().count() >= config.min_context_chars
+}
+
 pub fn check_forced(field: &FieldSnapshot, config: &Config) -> Result<(), SkipReason> {
     evaluate(field, config, true)
 }
@@ -49,7 +53,7 @@ fn evaluate(field: &FieldSnapshot, config: &Config, forced: bool) -> Result<(), 
             Err(SkipReason::TooShort)
         };
     }
-    if current_line.trim().chars().count() < config.min_chars_before {
+    if !has_context {
         return Err(SkipReason::TooShort);
     }
     if !is_prose(current_line) {
@@ -91,14 +95,8 @@ mod tests {
             check(&field("Hello the", " world"), &config),
             Err(SkipReason::TextAfterCaret)
         );
-        assert_eq!(
-            check(&field("long first line\nhi", ""), &config),
-            Err(SkipReason::TooShort)
-        );
-        assert_eq!(
-            check(&field("long first line\r\nhi", ""), &config),
-            Err(SkipReason::TooShort)
-        );
+        assert_eq!(check(&field("long first line\nhi", ""), &config), Ok(()));
+        assert_eq!(check(&field("long first line\r\nhi", ""), &config), Ok(()));
         assert_eq!(check(&field("", ""), &config), Err(SkipReason::TooShort));
         let mut f = field("Hello the", "");
         f.is_password = true;

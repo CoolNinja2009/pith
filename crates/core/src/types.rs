@@ -58,6 +58,7 @@ pub enum StopReason {
 pub struct Completion {
     pub text: String,
     pub mean_logprob: Option<f32>,
+    pub first_word_logprob: Option<f32>,
     pub tokens: usize,
     pub prompt_tokens_evaluated: usize,
     pub stop: StopReason,
@@ -68,6 +69,7 @@ impl Completion {
         Self {
             text: String::new(),
             mean_logprob: None,
+            first_word_logprob: None,
             tokens: 0,
             prompt_tokens_evaluated,
             stop: StopReason::Cancelled,

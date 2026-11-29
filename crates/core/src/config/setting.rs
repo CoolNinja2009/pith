@@ -19,21 +19,21 @@ impl Suggestions {
 
     fn thresholds(self) -> (f32, usize) {
         match self {
-            Self::Fewer => (-1.1, 5),
+            Self::Fewer => (-0.6, 24),
             Self::Normal => {
                 let default = Config::default();
-                (default.min_mean_logprob, default.min_chars_before)
+                (default.min_first_word_logprob, default.min_context_chars)
             }
-            Self::More => (-2.2, 2),
+            Self::More => (-1.6, 6),
         }
     }
 
     pub fn apply(self, config: &mut Config) {
-        (config.min_mean_logprob, config.min_chars_before) = self.thresholds();
+        (config.min_first_word_logprob, config.min_context_chars) = self.thresholds();
     }
 
     pub fn of(config: &Config) -> Option<Self> {
-        let current = (config.min_mean_logprob, config.min_chars_before);
+        let current = (config.min_first_word_logprob, config.min_context_chars);
         Self::ALL
             .into_iter()
             .find(|level| level.thresholds() == current)
@@ -254,7 +254,7 @@ mod tests {
     #[test]
     fn hand_tuned_values_match_no_level_and_other_fields_are_kept() {
         let mut config = Config {
-            min_mean_logprob: -1.23,
+            min_first_word_logprob: -1.23,
             max_words: 9,
             ..Config::default()
         };
@@ -427,7 +427,7 @@ note = "kept"
         assert!(!text.contains("Zoom"), "{text}");
         assert!(
             text.contains(
-                "min_mean_logprob = -2.2
+                "min_first_word_logprob = -1.6
 "
             ),
             "{text}"

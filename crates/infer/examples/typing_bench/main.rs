@@ -9,8 +9,8 @@ use std::time::Instant;
 use cues::Mode;
 use personas::Style;
 use pith_core::{
-    After, AppCatalog, Completer, Completion, Config, FieldParts, FieldSnapshot, Primer, RawCue,
-    StyleMemory, Surrounding, build, estimate_tokens,
+    After, AppCatalog, Completer, Completion, CompletionRequest, Config, FieldParts, FieldSnapshot,
+    Primer, RawCue, StyleMemory, Surrounding, build, estimate_tokens,
 };
 use pith_infer::{LlamaModelHandle, LlamaSession};
 use report::{
@@ -39,6 +39,8 @@ struct Options {
     eval: Style,
     sweep: bool,
     verbose: bool,
+    warm: bool,
+    start: Option<usize>,
 }
 
 fn parse<T: std::str::FromStr>(key: &str, value: &str) -> T {
@@ -61,6 +63,8 @@ fn options() -> Options {
         eval: Style::Off,
         sweep: false,
         verbose: false,
+        warm: false,
+        start: None,
     };
     for arg in args {
         let Some((key, value)) = arg.split_once('=') else {
@@ -70,8 +74,9 @@ fn options() -> Options {
         let config = &mut options.config;
         match key {
             "threads" => options.threads = parse(key, value),
-            "min_mean" => config.min_mean_logprob = parse(key, value),
-            "min_token" => config.min_token_logprob = parse(key, value),
+            "min_token" => config.min_continue_logprob = parse(key, value),
+            "min_first" => config.min_first_word_logprob = parse(key, value),
+            "min_word_end" => config.min_word_end_logprob = parse(key, value),
             "max_words" => config.max_words = parse(key, value),
             "max_tokens" => config.max_tokens = parse(key, value),
             "context_chars" => config.context_chars = parse(key, value),
@@ -85,6 +90,8 @@ fn options() -> Options {
             "eval" => options.eval = parse(key, value),
             "sweep" => options.sweep = parse(key, value),
             "verbose" => options.verbose = parse(key, value),
+            "warm" => options.warm = parse(key, value),
+            "start" => options.start = Some(parse(key, value)),
             _ => panic!("unknown option {key}"),
         }
     }
@@ -101,12 +108,7 @@ struct Query<'a> {
     cues: &'a [RawCue],
 }
 
-fn ask(
-    session: &mut LlamaSession,
-    config: &Config,
-    memory: &StyleMemory,
-    query: Query,
-) -> (Completion, f64, Prompt, Primer) {
+fn request_for(config: &Config, memory: &StyleMemory, query: Query) -> (CompletionRequest, Primer) {
     let field = FieldSnapshot::from_parts(
         config,
         FieldParts {
@@ -127,7 +129,16 @@ fn ask(
         },
     );
     let primer = Primer::select(memory, &field, config);
-    let request = build(&field, config, &primer);
+    (build(&field, config, &primer), primer)
+}
+
+fn ask(
+    session: &mut LlamaSession,
+    config: &Config,
+    memory: &StyleMemory,
+    query: Query,
+) -> (Completion, f64, Prompt, Primer) {
+    let (request, primer) = request_for(config, memory, query);
     let prompt = Prompt {
         tokens: session.count_tokens(&request.prompt),
         estimate: estimate_tokens(&request.prompt),
@@ -162,9 +173,27 @@ fn replay(
     let config = &options.config;
     let cues = cues::raw(&sample.name, options.nearby);
     let mut stats = Stats::default();
-    let mut position = sample.start.min(chars.len().saturating_sub(1));
+    let mut position = options
+        .start
+        .unwrap_or(sample.start)
+        .min(chars.len().saturating_sub(1));
     stats.add_chars(chars.len() - position);
     let (mut step, mut after_junk, mut cold) = (0, false, true);
+    if options.warm {
+        let focused: String = chars[..position].iter().collect();
+        let (request, _) = request_for(
+            config,
+            memory,
+            Query {
+                field_id: SAMPLE_FIELD,
+                title: sample.title,
+                before: focused,
+                after: sample.suffix,
+                cues: &cues,
+            },
+        );
+        session.warm(&request);
+    }
     while position < chars.len() {
         let prefix: String = chars[..position].iter().collect();
         if sample.corrections && step % CORRECTION_EVERY == 2 {
@@ -182,6 +211,7 @@ fn replay(
                 },
             );
             stats.latency_only(&Record {
+                sample: sample.name.clone(),
                 position,
                 before: junk,
                 after: sample.suffix.into(),
@@ -212,6 +242,7 @@ fn replay(
                 },
             );
             stats.latency_only(&Record {
+                sample: sample.name.clone(),
                 position,
                 before: String::new(),
                 after: After::default(),
@@ -236,6 +267,7 @@ fn replay(
             },
         );
         let record = Record {
+            sample: sample.name.clone(),
             position,
             before: prefix,
             after: sample.suffix.into(),
@@ -344,12 +376,14 @@ fn main() {
         .session(options.threads, options.config.context_tokens)
         .expect("session");
     println!(
-        "model {} threads {} load {:.0} ms\nconfig: min_mean {} min_token {} max_words {} max_tokens {} context_chars {} context_tokens {} nearby {:?} nearby_tokens {} style {:?} eval {:?}\n",
+        "model {} threads {} load {:.0} ms\nconfig: min_first {} min_word_end {} min_context {} min_token {} max_words {} max_tokens {} context_chars {} context_tokens {} nearby {:?} nearby_tokens {} style {:?} eval {:?}\n",
         options.model.file_name().unwrap().to_string_lossy(),
         options.threads,
         started.elapsed().as_secs_f64() * 1e3,
-        options.config.min_mean_logprob,
-        options.config.min_token_logprob,
+        options.config.min_first_word_logprob,
+        options.config.min_word_end_logprob,
+        options.config.min_context_chars,
+        options.config.min_continue_logprob,
         options.config.max_words,
         options.config.max_tokens,
         options.config.context_chars,

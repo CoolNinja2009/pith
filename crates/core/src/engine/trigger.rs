@@ -1,7 +1,7 @@
 use super::{Action, Engine, Phase};
 use crate::context::field::FieldKey;
 use crate::context::policy::check_forced;
-use crate::{FieldSnapshot, Primer, SkipReason, build, check};
+use crate::{FieldSnapshot, SkipReason, check};
 
 impl Engine {
     fn is_forced(&self, field: &FieldSnapshot) -> bool {
@@ -38,11 +38,7 @@ impl Engine {
         if let Some(field) = &self.field {
             out.push(Action::StartCompletion {
                 generation: self.generation,
-                request: build(
-                    field,
-                    &self.config,
-                    &Primer::select(&self.style, field, &self.config),
-                ),
+                request: self.request(field),
             });
         }
     }

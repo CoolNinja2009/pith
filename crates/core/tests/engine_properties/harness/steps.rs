@@ -41,7 +41,7 @@ impl Harness {
                     } else {
                         TriggerMode::Auto
                     },
-                    min_chars_before: if self.rng.chance(50) { 3 } else { 6 },
+                    min_context_chars: if self.rng.chance(50) { 3 } else { 6 },
                     ..self.config.clone()
                 };
                 self.send(Event::SetConfig(config));
@@ -318,6 +318,7 @@ impl Harness {
             Ok(Completion {
                 text: self.rng.pick(COMPLETIONS).to_string(),
                 mean_logprob: Some(-0.5),
+                first_word_logprob: None,
                 tokens: 4,
                 prompt_tokens_evaluated: 4,
                 stop: *self.rng.pick(&STOPS[..5]),
@@ -354,8 +355,13 @@ impl Harness {
             "cancelled result was shown",
         );
         self.expect(
-            done.mean_logprob
-                .is_none_or(|mean| mean >= self.config.min_mean_logprob),
+            done.first_word_logprob.is_none_or(|first| {
+                first
+                    >= self
+                        .config
+                        .min_first_word_logprob
+                        .min(self.config.min_word_end_logprob)
+            }),
             "weak result was shown",
         );
         self.expect(

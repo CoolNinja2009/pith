@@ -88,6 +88,7 @@ impl Completer for RemoteCompleter {
         Ok(Completion {
             text: choice.text,
             mean_logprob,
+            first_word_logprob: logprobs.first().copied(),
             tokens: logprobs.len(),
             prompt_tokens_evaluated: 0,
             stop,

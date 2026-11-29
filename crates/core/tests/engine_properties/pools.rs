@@ -104,6 +104,7 @@ pub(crate) fn completion(rng: &mut Rng) -> Completion {
     Completion {
         text: body,
         mean_logprob: *rng.pick(LOGPROBS),
+        first_word_logprob: None,
         tokens: rng.below(20),
         prompt_tokens_evaluated: rng.below(100),
         stop: *rng.pick(STOPS),

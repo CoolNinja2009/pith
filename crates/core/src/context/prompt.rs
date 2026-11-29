@@ -1,5 +1,5 @@
 use super::budget::{estimate_tokens, room};
-use crate::style::{Primer, STYLE_TOKENS};
+use crate::style::{Primer, STYLE_TOKENS, spaces_words};
 use crate::text::suffix::fit;
 use crate::{
     After, Completion, Config, FieldSnapshot, StopReason, clean_completion, split_partial,
@@ -13,7 +13,7 @@ pub struct CompletionRequest {
     pub forced_prefix: String,
     pub max_tokens: usize,
     pub max_words: usize,
-    pub min_token_logprob: f32,
+    pub min_continue_logprob: f32,
 }
 
 fn preface<'a>(title: &'a str, cues: Vec<&'a str>) -> String {
@@ -60,15 +60,24 @@ pub fn build(field: &FieldSnapshot, config: &Config, primer: &Primer) -> Complet
         forced_prefix: partial.to_string(),
         max_tokens: config.max_tokens,
         max_words: config.max_words,
-        min_token_logprob: config.min_token_logprob,
+        min_continue_logprob: config.min_continue_logprob,
     }
 }
 
-fn confident_enough(mean_logprob: Option<f32>, config: &Config) -> bool {
-    let Some(mean) = mean_logprob else {
-        return true;
+fn completes_a_word(before: &str) -> bool {
+    let partial = split_partial(before).1.trim();
+    !partial.is_empty() && spaces_words(partial)
+}
+
+fn confident_enough(completion: &Completion, before: &str, config: &Config) -> bool {
+    let floor = if completes_a_word(before) {
+        config.min_word_end_logprob
+    } else {
+        config.min_first_word_logprob
     };
-    mean >= config.min_mean_logprob
+    completion
+        .first_word_logprob
+        .is_none_or(|first| first >= floor)
 }
 
 pub fn suggestion(
@@ -77,9 +86,7 @@ pub fn suggestion(
     after: &After,
     config: &Config,
 ) -> Option<String> {
-    if completion.stop == StopReason::Cancelled
-        || !confident_enough(completion.mean_logprob, config)
-    {
+    if completion.stop == StopReason::Cancelled || !confident_enough(completion, before, config) {
         return None;
     }
     let truncated = matches!(
