@@ -1,11 +1,19 @@
 ---
-import { links, privacy } from '../data/site';
+import { links } from '../content/links';
 
 const tiles = [
   { title: '8 GB of RAM, no GPU', body: 'Any CPU with AVX2, most PCs since 2015.' },
   { figure: '7.4 MB', body: 'One exe. No installer, no webview.' },
   { figure: '30 MB', body: 'Memory while idle, before the model loads.' },
   { title: 'No keyboard hook', body: 'On Windows, Pith never sees your keystrokes.' },
+];
+
+const privacy = [
+  { term: 'What you type', detail: 'Kept in memory, never sent.' },
+  { term: 'Your style', detail: 'Off until you turn it on. Then kept on this PC, encrypted on Windows.' },
+  { term: 'Network', detail: 'One model download, and update checks you start.' },
+  { term: 'Passwords', detail: 'Password fields and managers are never read.' },
+  { term: 'Telemetry', detail: 'None.' },
 ];
 ---
 

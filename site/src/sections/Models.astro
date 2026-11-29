@@ -1,8 +1,12 @@
 ---
-import { models } from '../data/site';
+const models = [
+  { name: 'Small', note: 'English first', download: '271 MB', memory: '370 MB', keystroke: '148 ms', saved: '26%' },
+  { name: 'Standard', note: 'Many languages', download: '397 MB', memory: '590 MB', keystroke: '206 ms', saved: '29%', pick: 'Most PCs' },
+  { name: 'Large', note: 'Best suggestions', download: '1,107 MB', memory: '1,270 MB', keystroke: '520 ms', saved: '37%' },
+];
 ---
 
-<section class="models" id="models">
+<section class="models sheet" id="models">
   <div class="container">
     <div class="head head--centre" data-reveal>
       <h2>Pith picks the model for you.</h2>
@@ -30,7 +34,7 @@ import { models } from '../data/site';
 </section>
 
 <style>
-  .models { position: relative; z-index: var(--z-raised); margin-top: calc(var(--radius-band) * -1); padding-block: var(--section-gap); border-radius: var(--radius-band) var(--radius-band) 0 0; background: var(--color-paper); }
+  .models { padding-block: var(--section-gap); background: var(--color-paper); }
   .models__list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap-columns); margin: 0; padding: 0; list-style: none; }
   .model { display: grid; gap: var(--space-md); padding: var(--space-xl); border: 1px solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-paper-2); transition: transform var(--dur-short) var(--ease-spring), box-shadow var(--dur-short) var(--ease-out), border-color var(--dur-short) var(--ease-out); }
   .model:hover { transform: translateY(-6px); border-color: var(--color-rule-2); box-shadow: var(--shadow-card); }

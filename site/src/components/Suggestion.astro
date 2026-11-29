@@ -1,0 +1,12 @@
+---
+interface Props {
+  typed: string;
+  ghost: string;
+  lang?: string;
+  blink?: boolean;
+}
+
+const { typed, ghost, lang, blink = false } = Astro.props;
+---
+
+<span class="suggestion" lang={lang}>{typed}<span class:list={['caret', { 'caret--blink': blink }]} aria-hidden="true"></span><span class="suggestion__ghost">{ghost}</span></span>
