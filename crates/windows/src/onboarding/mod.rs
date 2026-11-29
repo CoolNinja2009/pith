@@ -18,7 +18,6 @@ use windows::core::PCWSTR;
 
 use crate::field::reader;
 use crate::system::wide::wide;
-use crate::text::reach;
 
 pub use step::{Event, Step};
 
@@ -59,7 +58,7 @@ pub struct Onboarding {
 
 impl Onboarding {
     pub fn create(marker: PathBuf, visible: bool, reach: &Reach) -> windows::core::Result<Self> {
-        let controls = window::create(reach::promise(reach))?;
+        let controls = window::create(reach.promise())?;
         if visible {
             unsafe {
                 let _ = ShowWindow(controls.window, SW_SHOWNORMAL);
@@ -223,7 +222,7 @@ mod tests {
                 theme: Theme::detect(),
                 scale: Scale(dpi),
                 step: Step::Failed("a long failure message ".repeat(8)),
-                promise: reach::promise(&Reach::ThisPc),
+                promise: Reach::ThisPc.promise(),
             };
             let layout = build(&model);
             let stack = [
