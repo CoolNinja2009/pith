@@ -41,7 +41,7 @@ impl App {
     pub(super) fn dispatch(&mut self, event: Event) {
         let actions = self.engine.handle(event);
         self.apply(actions);
-        self.presenter.set_skip(self.engine.skip());
+        self.presenter.standing.set_skip(self.engine.skip());
         self.refresh();
     }
 

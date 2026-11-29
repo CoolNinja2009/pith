@@ -43,7 +43,7 @@ impl App {
     }
 
     fn reload_model(&mut self) {
-        self.presenter.set_model(Model::Loading);
+        self.presenter.standing.set_model(Model::Loading);
         self.worker.reload(self.prefs.saved().clone());
         self.refresh();
     }
