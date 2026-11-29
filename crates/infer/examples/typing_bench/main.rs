@@ -76,7 +76,7 @@ fn options() -> Options {
         let config = &mut options.config;
         match key {
             "threads" => options.threads = parse(key, value),
-            "min_token" => config.min_continue_logprob = parse(key, value),
+            "min_continue" => config.min_continue_logprob = parse(key, value),
             "min_first" => config.min_first_word_logprob = parse(key, value),
             "min_word_end" => config.min_word_end_logprob = parse(key, value),
             "max_words" => config.max_words = parse(key, value),
@@ -199,7 +199,7 @@ fn replay(
                 cues: &cues,
             },
         );
-        session.warm(&request);
+        session.warm(&request, &|| false);
     }
     while position < chars.len() {
         let prefix: String = chars[..position].iter().collect();
@@ -383,7 +383,7 @@ fn main() {
         .session(options.threads, options.config.context_tokens)
         .expect("session");
     println!(
-        "model {} threads {} load {:.0} ms\nconfig: min_first {} min_word_end {} min_context {} min_token {} max_words {} max_tokens {} context_chars {} context_tokens {} nearby {:?} nearby_tokens {} style {:?} eval {:?}\n",
+        "model {} threads {} load {:.0} ms\nconfig: min_first {} min_word_end {} min_context {} min_continue {} max_words {} max_tokens {} context_chars {} context_tokens {} nearby {:?} nearby_tokens {} style {:?} eval {:?}\n",
         options.model.file_name().unwrap().to_string_lossy(),
         options.threads,
         started.elapsed().as_secs_f64() * 1e3,

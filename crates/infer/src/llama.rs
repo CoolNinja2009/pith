@@ -194,14 +194,12 @@ impl LlamaSession<'_> {
     pub fn count_tokens(&self, text: &str) -> usize {
         self.handle.tokenize(text).len()
     }
-}
 
-impl Completer for LlamaSession<'_> {
-    fn complete(
+    fn prefill(
         &mut self,
         request: &CompletionRequest,
         cancelled: &dyn Fn() -> bool,
-    ) -> Result<Completion, String> {
+    ) -> Result<Option<usize>, String> {
         let Self {
             handle,
             threads,
@@ -211,9 +209,27 @@ impl Completer for LlamaSession<'_> {
         } = self;
         let slot = slots.acquire(request.field_id, || handle.slot(*threads, *context_tokens))?;
         let tokens = handle.prompt_tokens(request, slot.ctx.n_ctx() as usize);
-        let Some(evaluated) = slot.evaluate(batch, &tokens, cancelled)? else {
+        slot.evaluate(batch, &tokens, cancelled)
+    }
+}
+
+impl Completer for LlamaSession<'_> {
+    fn complete(
+        &mut self,
+        request: &CompletionRequest,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Completion, String> {
+        let Some(evaluated) = self.prefill(request, cancelled)? else {
             return Ok(Completion::cancelled(0));
         };
+        let Self {
+            handle,
+            threads,
+            context_tokens,
+            slots,
+            batch,
+        } = self;
+        let slot = slots.acquire(request.field_id, || handle.slot(*threads, *context_tokens))?;
         let mut remaining: Vec<u8> = request.forced_prefix.as_bytes().to_vec();
         let mut output: Vec<u8> = Vec::new();
         let mut logprob_sum = 0.0f32;
@@ -293,19 +309,7 @@ impl Completer for LlamaSession<'_> {
         })
     }
 
-    fn warm(&mut self, request: &CompletionRequest) {
-        let Self {
-            handle,
-            threads,
-            context_tokens,
-            slots,
-            batch,
-        } = self;
-        let Ok(slot) = slots.acquire(request.field_id, || handle.slot(*threads, *context_tokens))
-        else {
-            return;
-        };
-        let tokens = handle.prompt_tokens(request, slot.ctx.n_ctx() as usize);
-        let _ = slot.evaluate(batch, &tokens, &|| false);
+    fn warm(&mut self, request: &CompletionRequest, cancelled: &dyn Fn() -> bool) {
+        let _ = self.prefill(request, cancelled);
     }
 }

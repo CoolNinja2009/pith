@@ -205,7 +205,10 @@ fn serve(
                 }
             }
             Job::Complete(..) => {}
-            Job::Warm(request) => completer.warm(&request),
+            Job::Warm(request) => {
+                let at = latest.load(Ordering::SeqCst);
+                completer.warm(&request, &|| latest.load(Ordering::SeqCst) != at);
+            }
         }
         if unload {
             return Exit::Unload;

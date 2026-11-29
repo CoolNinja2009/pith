@@ -72,13 +72,12 @@ impl Completer for RemoteCompleter {
             .into_iter()
             .next()
             .ok_or("empty response")?;
-        let logprobs: Vec<f32> = choice
+        let token_logprobs = choice
             .logprobs
             .and_then(|l| l.token_logprobs)
-            .unwrap_or_default()
-            .into_iter()
-            .flatten()
-            .collect();
+            .unwrap_or_default();
+        let first_word_logprob = token_logprobs.first().copied().flatten();
+        let logprobs: Vec<f32> = token_logprobs.into_iter().flatten().collect();
         let mean_logprob = average_logprob(logprobs.iter().sum(), logprobs.len());
         let stop = match choice.finish_reason.as_deref() {
             Some("length") => StopReason::MaxTokens,
@@ -88,7 +87,7 @@ impl Completer for RemoteCompleter {
         Ok(Completion {
             text: choice.text,
             mean_logprob,
-            first_word_logprob: logprobs.first().copied(),
+            first_word_logprob,
             tokens: logprobs.len(),
             prompt_tokens_evaluated: 0,
             stop,
