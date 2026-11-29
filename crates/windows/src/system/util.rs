@@ -106,10 +106,7 @@ pub fn hardware() -> Hardware {
     };
     let ram_mib =
         unsafe { GlobalMemoryStatusEx(&mut memory) }.map_or(0, |()| memory.ullTotalPhys >> 20);
-    Hardware {
-        ram_mib,
-        cores: std::thread::available_parallelism().map_or(1, |cores| cores.get()),
-    }
+    Hardware::detect(ram_mib)
 }
 
 pub fn open_path(path: &Path) {

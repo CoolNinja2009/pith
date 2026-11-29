@@ -92,19 +92,13 @@ impl App {
     }
 
     fn model_preparing(&mut self, stage: Stage) {
-        let model = match stage {
+        match &stage {
             Stage::Downloading(progress) => {
-                log(&format!("downloading model, {}%", progress.percent()));
-                Model::Downloading {
-                    percent: progress.percent(),
-                }
+                log(&format!("downloading model, {}%", progress.percent()))
             }
-            Stage::Loading { file } => {
-                log(&format!("loading {file}"));
-                Model::Loading
-            }
-        };
-        self.shell.set_model(model);
+            Stage::Loading { file } => log(&format!("loading {file}")),
+        }
+        self.shell.set_model(Model::from(&stage));
         self.refresh();
     }
 

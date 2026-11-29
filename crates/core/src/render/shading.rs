@@ -1,6 +1,6 @@
 use super::ink::Ink;
 use super::ink::{best_plain, ink, next_word_alpha};
-use super::scene::{KEYCAP_RADIUS, PILL_EDGE, PILL_RADIUS, PILL_WRAPPED_RADIUS, Placed};
+use super::scene::{Form, KEYCAP_RADIUS, PILL_EDGE, PILL_RADIUS, PILL_WRAPPED_RADIUS, Placed};
 use crate::{CHANNEL_MAX, Rect, Rgb, Scale, argb};
 
 const FULL: f32 = CHANNEL_MAX as f32;
@@ -212,6 +212,21 @@ impl Shading {
                     radius: scale.px(KEYCAP_RADIUS),
                 }),
             },
+        }
+    }
+
+    pub fn for_form(
+        form: Form,
+        text_color: Option<Rgb>,
+        background: Rgb,
+        opacity: u8,
+        style: PillStyle,
+        placed: &Placed,
+        scale: Scale,
+    ) -> Self {
+        match form {
+            Form::Ghost(_) => Self::inline(text_color, background, opacity),
+            Form::UnderCaret(_) | Form::UnderField(_) => Self::pill(style, placed, scale),
         }
     }
 

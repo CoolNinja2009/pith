@@ -68,7 +68,18 @@ impl ModelPreset {
     }
 }
 
+pub fn available_cores() -> usize {
+    std::thread::available_parallelism().map_or(1, |cores| cores.get())
+}
+
 impl Hardware {
+    pub fn detect(ram_mib: u64) -> Self {
+        Self {
+            ram_mib,
+            cores: available_cores(),
+        }
+    }
+
     pub fn recommended_model(self) -> ModelPreset {
         ModelPreset::ALL
             .into_iter()

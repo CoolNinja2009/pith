@@ -1,7 +1,9 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
-use pith_core::{Action, Completion, Drawn, Event, Placement, TextStyle, inserts_by_paste, log};
+use pith_core::{
+    Action, Completion, Drawn, Event, Placement, TextStyle, inserts_by_paste, log, log_completion,
+};
 
 use super::{App, InsertPolicy};
 use crate::error::{InsertError, Inserted, Target};
@@ -121,18 +123,7 @@ impl Effects {
     }
 
     pub(super) fn log_result(&mut self, result: &Result<Completion, String>) {
-        match (self.started.take(), result) {
-            (Some(started), Ok(completion)) => log(&format!(
-                "completion {} ms, {} tokens, {} prompt tokens, logprob {}, {:?}",
-                started.elapsed().as_millis(),
-                completion.tokens,
-                completion.prompt_tokens_evaluated,
-                completion.logprob_label(),
-                completion.stop
-            )),
-            (_, Err(error)) => log(&format!("completion error: {error}")),
-            (None, Ok(_)) => {}
-        }
+        log_completion(self.started.take(), result);
     }
 }
 

@@ -12,7 +12,7 @@ mod types;
 
 pub use apps::hosts::{entry_of, is_generic_entry, is_runtime, is_unlisted_id};
 pub use apps::{Access, app_name, inserts_by_paste, same_app};
-pub use config::preset::{Hardware, ModelPreset};
+pub use config::preset::{Hardware, ModelPreset, available_cores};
 pub use config::reach::Reach;
 pub use config::setting::{
     Backend, IDLE_UNLOAD_CHOICES, Length, Setting, Suggestions, thread_choices,
@@ -26,7 +26,7 @@ pub use context::prompt::{CompletionRequest, build, suggestion};
 pub use engine::{Action, Engine, Event, SelectOutcome};
 pub use input::chord::{Chord, Key};
 pub use input::keys::{Binding, KeyAction, Keys, Press, PressQueue, Registrar};
-pub use log::{init_log, log};
+pub use log::{init_log, log, log_completion};
 pub use render::color::{CHANNEL_MAX, Rgb, argb};
 pub use render::emphasis::Emphasis;
 pub use render::ink::{blend, ink, median_by_luminance, next_word_alpha};
