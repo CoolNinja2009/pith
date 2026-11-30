@@ -2,13 +2,15 @@ use std::cell::RefCell;
 
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Direct2D::Common::{
-    D2D_RECT_F, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT,
+    D2D_RECT_F, D2D_SIZE_U, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT,
 };
 use windows::Win32::Graphics::Direct2D::{
-    D2D1_ANTIALIAS_MODE_ALIASED, D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_FACTORY_TYPE_SINGLE_THREADED,
-    D2D1_FEATURE_LEVEL_DEFAULT, D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_DEFAULT,
-    D2D1_RENDER_TARGET_USAGE_NONE, D2D1_ROUNDED_RECT, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
-    D2D1CreateFactory, ID2D1DCRenderTarget, ID2D1Factory, ID2D1SolidColorBrush,
+    D2D1_ANTIALIAS_MODE_ALIASED, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+    D2D1_BITMAP_PROPERTIES, D2D1_DASH_STYLE_DASH, D2D1_DRAW_TEXT_OPTIONS_CLIP,
+    D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_FEATURE_LEVEL_DEFAULT, D2D1_RENDER_TARGET_PROPERTIES,
+    D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1_RENDER_TARGET_USAGE_NONE, D2D1_ROUNDED_RECT,
+    D2D1_STROKE_STYLE_PROPERTIES, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE, D2D1CreateFactory,
+    ID2D1DCRenderTarget, ID2D1Factory, ID2D1SolidColorBrush, ID2D1StrokeStyle,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
@@ -21,10 +23,9 @@ use windows::Win32::Graphics::DirectWrite::{
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::HDC;
 use windows::core::{BOOL, PCWSTR, w};
-use windows_numerics::Vector2;
 
 use super::buffer::Buffer;
-use super::metrics::{BASE_DPI, Role, SHADOW_OFFSET, STROKE, Scale, Typeface, height, width};
+use super::metrics::{BASE_DPI, Role, STROKE, Scale, Typeface, height, width};
 use super::shape::{Corner, Shape};
 use super::theme::Rgb;
 
@@ -35,11 +36,13 @@ const TRANSPARENT: D2D1_COLOR_F = D2D1_COLOR_F {
     a: 0.0,
 };
 const UNBOUNDED: f32 = 1.0e6;
+const DASH_MITER_LIMIT: f32 = 10.0;
 
 #[derive(Clone)]
 struct Resources {
     dwrite: IDWriteFactory,
     target: ID2D1DCRenderTarget,
+    dash: ID2D1StrokeStyle,
     families: [PCWSTR; Typeface::ALL.len()],
 }
 
@@ -49,11 +52,20 @@ impl Resources {
     }
 }
 
-fn candidates(typeface: Typeface) -> [PCWSTR; 2] {
+fn candidates(typeface: Typeface) -> [PCWSTR; 3] {
     match typeface {
-        Typeface::Sans => [w!("Segoe UI Variable Text"), w!("Segoe UI")],
-        Typeface::Serif => [w!("Sitka Display"), w!("Georgia")],
-        Typeface::Icons => [w!("Segoe Fluent Icons"), w!("Segoe MDL2 Assets")],
+        Typeface::Sans => [w!("Segoe UI Variable Text"), w!("Segoe UI"), w!("Segoe UI")],
+        Typeface::Small => [
+            w!("Segoe UI Variable Small"),
+            w!("Segoe UI Variable Text"),
+            w!("Segoe UI"),
+        ],
+        Typeface::Serif => [w!("Sitka Display"), w!("Georgia"), w!("Georgia")],
+        Typeface::Icons => [
+            w!("Segoe Fluent Icons"),
+            w!("Segoe MDL2 Assets"),
+            w!("Segoe MDL2 Assets"),
+        ],
     }
 }
 
@@ -90,18 +102,27 @@ fn create_resources() -> windows::core::Result<Resources> {
             minLevel: D2D1_FEATURE_LEVEL_DEFAULT,
         };
         let target = d2d.CreateDCRenderTarget(&properties)?;
+        let dash = d2d.CreateStrokeStyle(
+            &D2D1_STROKE_STYLE_PROPERTIES {
+                dashStyle: D2D1_DASH_STYLE_DASH,
+                miterLimit: DASH_MITER_LIMIT,
+                ..Default::default()
+            },
+            None,
+        )?;
         target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
         let families = Typeface::ALL.map(|typeface| {
-            let [preferred, fallback] = candidates(typeface);
-            if installed(&dwrite, preferred) {
-                preferred
-            } else {
-                fallback
-            }
+            let options = candidates(typeface);
+            let [.., last] = options;
+            options
+                .into_iter()
+                .find(|family| installed(&dwrite, *family))
+                .unwrap_or(last)
         });
         Ok(Resources {
             dwrite,
             target,
+            dash,
             families,
         })
     }
@@ -200,10 +221,6 @@ fn rounded(shape: Shape, inset: f32) -> D2D1_ROUNDED_RECT {
     }
 }
 
-fn point(x: f32, y: f32) -> Vector2 {
-    Vector2 { X: x, Y: y }
-}
-
 impl Canvas {
     pub fn clear(&self, color: Rgb) {
         let color = super::theme::d2d(color);
@@ -247,25 +264,61 @@ impl Canvas {
         }
     }
 
+    pub fn dash_shape(&self, shape: Shape, color: Rgb, thickness: i32) {
+        let half = thickness as f32 / 2.0;
+        unsafe {
+            self.resources.target.DrawRoundedRectangle(
+                &rounded(shape, half),
+                self.paint_with(color),
+                thickness as f32,
+                Some(&self.resources.dash),
+            );
+        }
+    }
+
     pub fn card(&self, shape: Shape, fill: Rgb, stroke: Rgb) {
         self.fill_shape(shape, fill);
         self.stroke_shape(shape, stroke, self.scale.px(STROKE));
     }
 
-    pub fn shadow(&self, shape: Shape, color: Option<Rgb>) {
-        let Some(color) = color else {
-            return;
+    pub fn pixels(&self, bounds: RECT, rgba: &[u8]) {
+        let side = width(bounds) as u32;
+        let premultiplied: Vec<u8> = rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|[red, green, blue, alpha]| {
+                let weigh =
+                    |channel: u8| ((u32::from(channel) * u32::from(*alpha) + 127) / 255) as u8;
+                [weigh(*blue), weigh(*green), weigh(*red), *alpha]
+            })
+            .collect();
+        let properties = D2D1_BITMAP_PROPERTIES {
+            pixelFormat: D2D1_PIXEL_FORMAT {
+                format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+            },
+            dpiX: BASE_DPI as f32,
+            dpiY: BASE_DPI as f32,
         };
-        self.fill_shape(shape.offset(0, self.scale.px(SHADOW_OFFSET)), color);
-    }
-
-    pub fn line(&self, from: (f32, f32), to: (f32, f32), thickness: f32, color: Rgb) {
+        let target = &self.resources.target;
         unsafe {
-            self.resources.target.DrawLine(
-                point(from.0, from.1),
-                point(to.0, to.1),
-                self.paint_with(color),
-                thickness,
+            let Ok(bitmap) = target.CreateBitmap(
+                D2D_SIZE_U {
+                    width: side,
+                    height: side,
+                },
+                Some(premultiplied.as_ptr().cast()),
+                side * 4,
+                &properties,
+            ) else {
+                return;
+            };
+            target.DrawBitmap(
+                &bitmap,
+                Some(&float_rect(bounds)),
+                1.0,
+                D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
                 None,
             );
         }

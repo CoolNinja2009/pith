@@ -18,7 +18,7 @@ mod widgets;
 mod window;
 
 pub use canvas::{Align, Canvas, Text, measure, paint, release_resources};
-pub use chrome::{apply as apply_chrome, frame_size};
+pub use chrome::{apply as apply_chrome, frame_size, set_caption_active};
 pub use control::{
     BUTTON_HEIGHT, ChipState, FOCUS_MARGIN, Look, Parent, SLIDER_WIDTH, Seam, Surface,
     TOGGLE_HEIGHT, Tone, button_width, draw, expand, paint_backdrop, segment_width, toggle_width,
@@ -26,9 +26,15 @@ pub use control::{
 pub use dialog::confirm_warning;
 pub use font::gdi_font;
 pub use hover::attach as track_hover;
-pub use keycap::{KEYCAP_HEIGHT, key_labels, keycaps, keycaps_width};
-pub use mark::{app_icon, paint_wordmark};
-pub use metrics::{BASE_DPI, Role, STROKE, Scale, height, inset, rect, width};
+pub use keycap::{
+    KEYCAP_HEIGHT, KeyColumn, KeyHint, key_columns_height, key_hints, key_labels, keycaps,
+    keycaps_width, paint_key_columns,
+};
+pub use mark::{class_icon, paint_mark, set_window_icons};
+pub use metrics::{
+    BASE_DPI, FOCUS_RING, RADIUS_CONTROL, Role, S1, S2, S3, S4, S5, S6, S7, STROKE, Scale, height,
+    rect, width,
+};
 pub use opaque::make_opaque;
 pub use shape::Corner;
 pub use skin::request_draw;
@@ -39,7 +45,7 @@ pub use widgets::{NAV_PAD, chip_width, slider_fraction_at};
 pub use window::one_window_at_a_time;
 pub use window::{
     arrow_cursor, client_rect, dpi_scale, follow_suggested_position, follow_suggested_rect,
-    instance, register_class, window_class,
+    instance, register_class, window_class, work_area,
 };
 
 use windows::Win32::Foundation::{LPARAM, WPARAM};
