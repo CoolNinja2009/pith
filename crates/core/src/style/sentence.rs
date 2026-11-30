@@ -10,6 +10,13 @@ const MAX_GRAPHEMES: usize = 160;
 const MAX_DIGITS_PER_WORD: usize = 2;
 const MIXED_WORD_CHARS: usize = 24;
 const SCRIPTS: CodePointMapDataBorrowed<'static, Script> = CodePointMapData::new();
+const UNSPACED: [Script; 5] = [
+    Script::Han,
+    Script::Thai,
+    Script::Lao,
+    Script::Khmer,
+    Script::Myanmar,
+];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sentence(String);
@@ -43,6 +50,10 @@ fn family(script: Script) -> Script {
         Script::Hiragana | Script::Katakana | Script::Bopomofo => Script::Han,
         other => other,
     }
+}
+
+pub fn spaces_words(text: &str) -> bool {
+    script_of(text).is_none_or(|script| !UNSPACED.contains(&script))
 }
 
 pub fn script_of(text: &str) -> Option<Script> {

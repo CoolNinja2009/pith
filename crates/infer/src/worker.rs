@@ -66,7 +66,13 @@ impl Worker {
 
     pub fn submit(&self, generation: u64, request: CompletionRequest) {
         self.latest.store(generation, Ordering::SeqCst);
-        let _ = self.jobs.send(Message::Job((generation, request)));
+        let _ = self
+            .jobs
+            .send(Message::Job(Job::Complete(generation, request)));
+    }
+
+    pub fn warm(&self, request: CompletionRequest) {
+        let _ = self.jobs.send(Message::Job(Job::Warm(request)));
     }
 
     pub fn reload(&self, config: Config) {
@@ -96,7 +102,19 @@ impl Worker {
     }
 }
 
-type Job = (u64, CompletionRequest);
+enum Job {
+    Complete(u64, CompletionRequest),
+    Warm(CompletionRequest),
+}
+
+impl Job {
+    fn or_newer(self, newer: Self) -> Self {
+        match (self, newer) {
+            (complete @ Self::Complete(..), Self::Warm(_)) => complete,
+            (_, newer) => newer,
+        }
+    }
+}
 
 struct Reload {
     config: Box<Config>,
@@ -173,17 +191,23 @@ fn serve(
         let mut unload = false;
         while let Ok(newer) = rx.try_recv() {
             match newer {
-                Message::Job(newer) => job = newer,
+                Message::Job(newer) => job = job.or_newer(newer),
                 Message::Unload => unload = true,
                 Message::Reload(reload) => return Exit::Reload(reload),
             }
         }
-        let (generation, request) = job;
-        if latest.load(Ordering::SeqCst) == generation {
-            let cancelled = || latest.load(Ordering::SeqCst) != generation;
-            let result = completer.complete(&request, &cancelled);
-            if !cancelled() {
-                on_done(generation, result);
+        match job {
+            Job::Complete(generation, request) if latest.load(Ordering::SeqCst) == generation => {
+                let cancelled = || latest.load(Ordering::SeqCst) != generation;
+                let result = completer.complete(&request, &cancelled);
+                if !cancelled() {
+                    on_done(generation, result);
+                }
+            }
+            Job::Complete(..) => {}
+            Job::Warm(request) => {
+                let at = latest.load(Ordering::SeqCst);
+                completer.warm(&request, &|| latest.load(Ordering::SeqCst) != at);
             }
         }
         if unload {
@@ -345,6 +369,7 @@ mod tests {
             Ok(Completion {
                 text: request.prompt.clone(),
                 mean_logprob: None,
+                first_word_logprob: None,
                 tokens: 1,
                 prompt_tokens_evaluated: 0,
                 stop: pith_core::StopReason::EndOfText,
@@ -359,7 +384,7 @@ mod tests {
             forced_prefix: String::new(),
             max_tokens: 1,
             max_words: 1,
-            min_token_logprob: 0.0,
+            min_continue_logprob: 0.0,
         }
     }
 
@@ -382,9 +407,9 @@ mod tests {
         let done = Arc::default();
         let exit = serve_all(
             vec![
-                Message::Job((1, request("a"))),
+                Message::Job(Job::Complete(1, request("a"))),
                 Message::Unload,
-                Message::Job((1, request("b"))),
+                Message::Job(Job::Complete(1, request("b"))),
             ],
             &done,
         );
@@ -395,7 +420,7 @@ mod tests {
     #[test]
     fn a_closed_queue_still_ends_the_session_as_closed() {
         let done = Arc::default();
-        let exit = serve_all(vec![Message::Job((1, request("a")))], &done);
+        let exit = serve_all(vec![Message::Job(Job::Complete(1, request("a")))], &done);
         assert!(matches!(exit, Exit::Closed));
         assert_eq!(*done.lock().unwrap(), ["a"]);
     }
@@ -404,9 +429,13 @@ mod tests {
     fn waiting_for_work_skips_unload_requests() {
         let (tx, rx) = channel();
         tx.send(Message::Unload).unwrap();
-        tx.send(Message::Job((7, request("x")))).unwrap();
+        tx.send(Message::Job(Job::Complete(7, request("x"))))
+            .unwrap();
         assert_eq!(
-            next_job(&rx).ok().map(|(generation, _)| generation),
+            next_job(&rx).ok().and_then(|job| match job {
+                Job::Complete(generation, _) => Some(generation),
+                Job::Warm(_) => None,
+            }),
             Some(7)
         );
         drop(tx);

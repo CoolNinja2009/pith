@@ -3,7 +3,7 @@ use unicode_segmentation::UnicodeSegmentation;
 use super::{Action, Engine, Phase};
 use crate::context::field::FieldKey;
 use crate::text::continue_window;
-use crate::{FieldSnapshot, check};
+use crate::{FieldSnapshot, SkipReason, TriggerMode, check};
 
 fn is_grapheme_boundary(text: &str, index: usize) -> bool {
     index == text.len() || text.grapheme_indices(true).any(|(start, _)| start == index)
@@ -27,6 +27,13 @@ impl Engine {
             .take_if(|replacing| !replacing.field.matches(&field));
         if self.insert_pending(&field) {
             return;
+        }
+        let focused = self
+            .field
+            .as_ref()
+            .is_none_or(|previous| !FieldKey::of(previous).matches(&field));
+        if focused && self.warmable(&field) {
+            out.push(Action::Warm(self.request(&field)));
         }
         if let Some(previous) = &self.field
             && FieldKey::of(previous).matches(&field)
@@ -96,6 +103,13 @@ impl Engine {
         if !self.start_check(finished, out) {
             self.schedule(out);
         }
+    }
+
+    fn warmable(&self, field: &FieldSnapshot) -> bool {
+        self.config.trigger_mode == TriggerMode::Auto
+            && field.placement.is_some()
+            && matches!(self.eligible(field), Ok(()) | Err(SkipReason::TooShort))
+            && !self.ignores.is_paused(&field.app)
     }
 
     fn insert_pending(&mut self, field: &FieldSnapshot) -> bool {

@@ -95,6 +95,15 @@ impl Harness {
                     self.flight = Some(*generation);
                     self.live = Some(*generation);
                 }
+                Action::Warm(_) => {
+                    let field = self.sent.as_ref();
+                    self.expect(
+                        field.is_some_and(|f| {
+                            !f.is_password && self.config.enabled && !self.config.is_blocked(&f.app)
+                        }),
+                        "warm for a field that must stay private",
+                    );
+                }
                 Action::CancelCompletion => {
                     self.expect(self.flight.is_some(), "cancel with nothing in flight");
                     self.stats.cancels += 1;

@@ -4,27 +4,33 @@ pub fn log_sum_exp(logits: &[f32]) -> f32 {
     max + sum.ln()
 }
 
-fn is_utf8_continuation(byte: u8) -> bool {
-    byte & 0xC0 == 0x80
-}
-
-pub fn consistent_with_prefix(piece: &[u8], remaining: &[u8]) -> bool {
-    if piece.is_empty() {
-        return false;
-    }
-    if piece.starts_with(remaining) {
-        return true;
-    }
-    remaining.starts_with(piece)
-        && remaining
-            .get(piece.len())
-            .is_some_and(|byte| !is_utf8_continuation(*byte))
-}
-
 pub fn valid_utf8_prefix(bytes: &[u8]) -> &str {
     match std::str::from_utf8(bytes) {
         Ok(text) => text,
         Err(error) => std::str::from_utf8(&bytes[..error.valid_up_to()]).unwrap_or_default(),
+    }
+}
+
+#[derive(Default)]
+pub struct FirstWord {
+    sum: f32,
+    count: usize,
+    done: bool,
+}
+
+impl FirstWord {
+    pub fn add(&mut self, written: &[u8], piece: &[u8], logprob: f32) {
+        let started = written.iter().any(|byte| !byte.is_ascii_whitespace());
+        if self.done || started && piece.first().is_some_and(u8::is_ascii_whitespace) {
+            self.done = true;
+            return;
+        }
+        self.sum += logprob;
+        self.count += 1;
+    }
+
+    pub fn mean(&self) -> Option<f32> {
+        (self.count > 0).then(|| self.sum / self.count as f32)
     }
 }
 
@@ -39,35 +45,6 @@ pub fn reusable_prefix<T: PartialEq>(cached: &[T], tokens: &[T]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn prefix_consistency() {
-        let tsu = "つい".as_bytes();
-        let enye = "ñ".as_bytes();
-        let enye_a = "ña".as_bytes();
-        let rows: [(&[u8], &[u8], bool); 12] = [
-            (b" contract", b" contr", true),
-            (b" con", b" contr", true),
-            (b" cat", b" contr", false),
-            (b"", b" contr", false),
-            (b"x", b"", true),
-            (&tsu[..3], tsu, true),
-            (tsu, &tsu[..3], true),
-            (&tsu[..1], tsu, false),
-            (&tsu[..2], tsu, false),
-            (&tsu[..4], tsu, false),
-            (enye, enye_a, true),
-            (&enye[..1], enye_a, false),
-        ];
-        for row in rows {
-            let (piece, remaining, expected) = row;
-            assert_eq!(
-                consistent_with_prefix(piece, remaining),
-                expected,
-                "{row:?}"
-            );
-        }
-    }
 
     #[test]
     fn utf8_prefix_drops_incomplete_tail() {

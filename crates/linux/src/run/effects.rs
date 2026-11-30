@@ -113,6 +113,7 @@ impl App {
                     self.worker.submit(generation, request);
                 }
                 Action::CancelCompletion => self.worker.cancel(),
+                Action::Warm(request) => self.worker.warm(request),
                 Action::Show {
                     cuts,
                     placement,

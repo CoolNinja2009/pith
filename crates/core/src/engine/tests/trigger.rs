@@ -13,7 +13,7 @@ fn trigger_now(engine: &mut Engine) -> u64 {
 fn trigger_suggests_in_a_field_that_is_too_short_and_keeps_it() {
     let mut engine = Engine::new(Config::default());
     let out = engine.handle(Event::Field(Some(field("Hi"))));
-    assert!(out.is_empty(), "{out:?}");
+    assert!(kinds(&out).is_empty(), "{out:?}");
     let generation = trigger_now(&mut engine);
     let out = engine.handle(Event::Completed {
         generation,
@@ -110,7 +110,7 @@ fn trigger_does_nothing_while_a_suggestion_is_visible_or_in_flight_but_overrides
 
 fn strict() -> Engine {
     Engine::new(Config {
-        min_chars_before: 20,
+        min_context_chars: 20,
         ..Config::default()
     })
 }

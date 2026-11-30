@@ -1,3 +1,15 @@
+use pith_core::Config;
+use pith_windows::APPS;
+
+pub(crate) fn rig_config() -> Config {
+    Config {
+        min_first_word_logprob: f32::NEG_INFINITY,
+        min_word_end_logprob: f32::NEG_INFINITY,
+        min_continue_logprob: f32::NEG_INFINITY,
+        ..Config::with_apps(&APPS)
+    }
+}
+
 pub(crate) const PROSE: [&str; 6] = [
     "Hi Sarah, thanks for sending the revised contract. I reviewed the payment terms and they look",
     "Quick update on the landing page: the new hero section is live on staging and I would love your",

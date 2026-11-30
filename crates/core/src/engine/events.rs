@@ -44,6 +44,7 @@ pub enum Action {
         request: CompletionRequest,
     },
     CancelCompletion,
+    Warm(CompletionRequest),
     CheckSpelling {
         generation: u64,
         language: String,

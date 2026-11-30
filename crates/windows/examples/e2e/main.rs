@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use pith_core::{Config, ModelPreset, Observer, TrayCommand};
 use pith_infer::{Backend, Worker};
-use pith_windows::{APPS, Inbound, Inbox, InsertMode, Options, Reader, Source, Start, run};
+use pith_windows::{Inbound, Inbox, InsertMode, Options, Reader, Source, Start, run};
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
@@ -31,6 +31,7 @@ use crate::checks::suggestion::{
     switching_fields, typing_through_and_escape,
 };
 use crate::checks::unload::idle_unload;
+use crate::harness::fixtures::rig_config;
 use crate::harness::insert::{TARGET, insert_after, insert_now};
 use crate::harness::memory::print_memory;
 use crate::harness::rig::{Report, Rig, Scenario};
@@ -70,7 +71,7 @@ fn main() {
     TARGET.store(a.edit, Ordering::SeqCst);
     let config = Config {
         accept_race_ms: 0,
-        ..Config::with_apps(&APPS)
+        ..rig_config()
     };
     let (inbox, receiver) = Inbox::channel();
     let (ready_tx, ready_rx) = channel();

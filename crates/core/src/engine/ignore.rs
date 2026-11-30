@@ -13,12 +13,12 @@ fn key(app: &str) -> String {
 impl IgnoreTracker {
     pub fn ignored(&mut self, app: &str, limit: u32) -> bool {
         let key = key(app);
-        if limit == 0 || self.paused.iter().any(|(paused, _)| *paused == key) {
+        if self.paused.iter().any(|(paused, _)| *paused == key) {
             return false;
         }
         let count = self.counts.entry(key.clone()).or_default();
-        *count += 1;
-        if *count < limit {
+        *count = count.saturating_add(1);
+        if limit == 0 || *count < limit {
             return false;
         }
         self.counts.remove(&key);
@@ -36,6 +36,10 @@ impl IgnoreTracker {
         let before = self.paused.len();
         self.paused.retain(|(paused, _)| *paused != key);
         self.paused.len() != before
+    }
+
+    pub fn in_a_row(&self, app: &str) -> u32 {
+        self.counts.get(&key(app)).copied().unwrap_or_default()
     }
 
     pub fn is_paused(&self, app: &str) -> bool {

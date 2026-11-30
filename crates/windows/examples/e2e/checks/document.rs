@@ -113,6 +113,7 @@ pub(crate) fn long_document(rig: &mut Rig) {
         ),
     );
 
+    rig.resume_target();
     rig.fresh(field, &document);
     let candidates = [
         " Thanks again for the quick turnaround on the",

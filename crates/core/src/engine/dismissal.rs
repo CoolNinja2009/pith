@@ -1,5 +1,6 @@
 use super::{Action, Engine};
 use crate::context::field::FieldKey;
+use crate::context::policy::enough_context;
 use crate::{FieldSnapshot, Placement, SkipReason, check};
 
 enum Release {
@@ -36,7 +37,14 @@ impl Dismissal {
 impl Engine {
     pub fn skip(&self) -> Option<SkipReason> {
         let field = self.field.as_ref()?;
-        check(field, &self.config).err().or_else(|| {
+        let verdict = check(field, &self.config).and_then(|()| {
+            if enough_context(field, &self.config) {
+                Ok(())
+            } else {
+                Err(SkipReason::TooShort)
+            }
+        });
+        verdict.err().or_else(|| {
             let crowded = self.dismissed.as_ref().is_some_and(|dismissal| {
                 !matches!(dismissal.release, Release::Edit) && dismissal.holds(field)
             });

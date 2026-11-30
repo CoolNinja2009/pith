@@ -49,7 +49,12 @@ fn trailing_space_only_closes_a_whole_final_word() {
             Event::AcceptAll,
             " contract,",
         ),
-        ("我喜欢", "苹果", Event::AcceptAll, "苹果"),
+        (
+            "我们周末去市场的时候我喜欢",
+            "苹果",
+            Event::AcceptAll,
+            "苹果",
+        ),
     ];
     for (before, text, event, expected) in cases {
         let inserted = accepted_insert(spaced(), before, text, event.clone());

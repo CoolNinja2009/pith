@@ -64,7 +64,7 @@ impl Harness {
         let mut rng = Rng::new(seed);
         let config = Config {
             max_words: 1 + rng.below(8),
-            min_chars_before: rng.below(6),
+            min_context_chars: rng.below(6),
             ..Config::default()
         };
         let world = FieldSnapshot {

@@ -25,6 +25,7 @@ fn completion(text: &str) -> Completion {
     Completion {
         text: text.into(),
         mean_logprob: Some(-0.5),
+        first_word_logprob: None,
         tokens: 4,
         prompt_tokens_evaluated: 3,
         stop: StopReason::Sentence,
@@ -55,6 +56,7 @@ fn suggest(engine: &mut Engine, before: &str, text: &str) -> Vec<Action> {
 
 fn kinds(out: &[Action]) -> Vec<&'static str> {
     out.iter()
+        .filter(|action| !matches!(action, Action::Warm(_)))
         .map(|action| match action {
             Action::Hide => "hide",
             Action::DisarmKeys => "disarm",

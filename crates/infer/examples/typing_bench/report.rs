@@ -1,5 +1,5 @@
 use pith_core::{
-    After, Completion, Config, Primer, exceeds_words, next_word, split_partial, suggestion,
+    After, Completion, Config, Gate, Primer, exceeds_words, next_word, split_partial, suggestion,
 };
 
 pub const MISS_TOKENS: usize = 16;
@@ -11,6 +11,7 @@ pub struct Prompt {
 }
 
 pub struct Record {
+    pub sample: String,
     pub position: usize,
     pub before: String,
     pub after: After,
@@ -38,6 +39,11 @@ impl Shown {
     }
 }
 
+fn first_word_right(suggestion: &str, rest: &str) -> bool {
+    let word = next_word(suggestion);
+    !word.trim().is_empty() && rest.starts_with(word)
+}
+
 fn accepted_chars(suggestion: &str, rest: &str) -> usize {
     let mut taken = 0;
     loop {
@@ -50,7 +56,15 @@ fn accepted_chars(suggestion: &str, rest: &str) -> usize {
 }
 
 pub fn show(record: &Record, config: &Config) -> Option<Shown> {
-    let text = suggestion(&record.completion, &record.before, &record.after, config)?;
+    let text = suggestion(
+        &record.completion,
+        &record.before,
+        &record.after,
+        config,
+        Gate::Auto {
+            ignored_in_a_row: 0,
+        },
+    )?;
     let common = text
         .chars()
         .zip(record.rest.chars())
@@ -106,6 +120,7 @@ pub struct Stats {
     exact: usize,
     partial: usize,
     wrong: usize,
+    word_wrong: usize,
     held: usize,
     copied: usize,
     prompts: usize,
@@ -157,11 +172,15 @@ impl Stats {
                 &record.before,
                 &After::default(),
                 config,
+                Gate::Auto {
+                    ignored_in_a_row: 0,
+                },
             );
             self.held += usize::from(!record.after.text().is_empty() && unconstrained.is_some());
             return;
         };
         self.shown += 1;
+        self.word_wrong += usize::from(!first_word_right(&shown.text, &record.rest));
         self.copied += usize::from(copies(&shown.text, &record.primer));
         if shown.wrong() {
             self.wrong += 1;
@@ -190,6 +209,7 @@ impl Stats {
         self.exact += other.exact;
         self.partial += other.partial;
         self.wrong += other.wrong;
+        self.word_wrong += other.word_wrong;
         self.held += other.held;
         self.copied += other.copied;
         self.prompts += other.prompts;
@@ -203,7 +223,7 @@ impl Stats {
 
 pub fn print_header() {
     println!(
-        "{:<14} {:>4} {:>11} {:>7} {:>6} {:>6} {:>7} {:>6} {:>6} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>6}",
+        "{:<14} {:>4} {:>11} {:>7} {:>6} {:>6} {:>7} {:>6} {:>6} {:>7} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>6}",
         "sample",
         "req",
         "word hit",
@@ -213,6 +233,7 @@ pub fn print_header() {
         "partial",
         "wrong",
         "wrong%",
+        "1stword%",
         "held",
         "p50",
         "p90",
@@ -228,7 +249,7 @@ pub fn print_header() {
 
 pub fn print_row(name: &str, stats: &Stats) {
     println!(
-        "{:<14} {:>4} {:>4}/{:<4}{:>2.0}% {:>6.1} {:>6} {:>6} {:>7} {:>6} {:>6.1} {:>5} {:>5.0} {:>5.0} {:>5.1} {:>5.0} {:>5.0} {:>5.0} {:>5} {:>5.0} {:>6}",
+        "{:<14} {:>4} {:>4}/{:<4}{:>2.0}% {:>6.1} {:>6} {:>6} {:>7} {:>6} {:>6.1} {:>7.1} {:>5} {:>5.0} {:>5.0} {:>5.1} {:>5.0} {:>5.0} {:>5.0} {:>5} {:>5.0} {:>6}",
         name,
         stats.requests,
         stats.word_hits,
@@ -240,6 +261,7 @@ pub fn print_row(name: &str, stats: &Stats) {
         stats.partial,
         stats.wrong,
         ratio(stats.wrong, stats.shown),
+        ratio(stats.word_wrong, stats.shown),
         stats.held,
         percentile(&stats.ms, 0.5),
         percentile(&stats.ms, 0.9),
@@ -262,54 +284,160 @@ pub fn print_estimator(name: &str, stats: &Stats) {
     );
 }
 
-const MEAN_THRESHOLDS: [f32; 10] = [
-    f32::NEG_INFINITY,
-    -3.0,
-    -2.5,
-    -2.0,
-    -1.6,
-    -1.2,
-    -1.0,
-    -0.8,
-    -0.6,
-    -0.4,
-];
+const FIRST_THRESHOLDS: [f32; 9] = [-3.0, -2.5, -2.0, -1.5, -1.2, -1.0, -0.8, -0.6, -0.4];
 const WORD_LIMITS: [usize; 7] = [2, 3, 4, 6, 8, 12, 16];
 
+#[derive(Default)]
+struct Tally {
+    shown: usize,
+    wrong: usize,
+    word_right: usize,
+    stray: usize,
+    saved: usize,
+    shown_chars: usize,
+}
+
+impl Tally {
+    fn add(&mut self, shown: &Shown, rest: &str) {
+        self.shown += 1;
+        self.wrong += usize::from(shown.wrong());
+        self.word_right += usize::from(first_word_right(&shown.text, rest));
+        self.stray += usize::from(shown.accepted < shown.text.chars().count());
+        self.saved += shown.accepted;
+        self.shown_chars += shown.text.chars().count();
+    }
+}
+
 fn sweep_row(label: String, records: &[Record], config: &Config) {
-    let (mut shown, mut exact, mut wrong, mut saved, mut shown_chars) = (0, 0, 0, 0, 0);
+    let (mut all, mut start, mut middle) = (Tally::default(), Tally::default(), Tally::default());
     for record in records {
-        let Some(s) = show(record, config) else {
+        let Some(shown) = show(record, config) else {
             continue;
         };
-        shown += 1;
-        saved += s.accepted;
-        shown_chars += s.text.chars().count();
-        if s.wrong() {
-            wrong += 1;
-        } else if s.exact() {
-            exact += 1;
+        all.add(&shown, &record.rest);
+        let part = if split_partial(&record.before).1.trim().is_empty() {
+            &mut start
+        } else {
+            &mut middle
+        };
+        part.add(&shown, &record.rest);
+    }
+    println!(
+        "{label:<20} shown {:>4} wrong% {:>5.1} stray% {:>5.1} word-right% {:>5.1} saved/req {:>5.2} saved/shown {:>5.1}% | start {:>4} {:>5.1}% | mid {:>4} {:>5.1}%",
+        all.shown,
+        ratio(all.wrong, all.shown),
+        ratio(all.stray, all.shown),
+        ratio(all.word_right, all.shown),
+        all.saved as f64 / records.len().max(1) as f64,
+        ratio(all.saved, all.shown_chars),
+        start.shown,
+        ratio(start.word_right, start.shown),
+        middle.shown,
+        ratio(middle.word_right, middle.shown),
+    );
+}
+
+const CONTEXT_FLOORS: [usize; 4] = [4, 8, 12, 16];
+const WORD_END_THRESHOLDS: [f32; 8] = [f32::NEG_INFINITY, -3.0, -2.0, -1.5, -1.0, -0.6, -0.3, -0.1];
+const GRID_FIRST: [f32; 5] = [-1.0, -0.8, -0.6, -0.4, -0.2];
+const GRID_WORD_END: [f32; 6] = [f32::NEG_INFINITY, -1.5, -1.0, -0.8, -0.6, -0.4];
+const GRID_WORDS: [usize; 3] = [2, 3, 6];
+
+fn grid_row(records: &[Record], config: &Config) {
+    let mut tally = Tally::default();
+    for record in records {
+        if let Some(shown) = show(record, config) {
+            tally.add(&shown, &record.rest);
         }
     }
     println!(
-        "{label:<18} shown {shown:>4}  exact {exact:>4}  wrong {wrong:>4}  wrong% {:>5.1}  saved-chars/request {:>5.2}  saved/shown chars {:>5.1}%",
-        ratio(wrong, shown),
-        saved as f64 / records.len().max(1) as f64,
-        ratio(saved, shown_chars),
+        "grid first {:>5} word_end {:>5} words {:>2}: shown {:>4} wrong% {:>5.1} word-wrong% {:>5.1} stray% {:>5.1} saved/req {:>5.2}",
+        config.min_first_word_logprob,
+        config.min_word_end_logprob,
+        config.max_words,
+        tally.shown,
+        ratio(tally.wrong, tally.shown),
+        ratio(tally.shown - tally.word_right, tally.shown),
+        ratio(tally.stray, tally.shown),
+        tally.saved as f64 / records.len().max(1) as f64,
     );
+}
+const GROUPS: [(&str, &[&str]); 4] = [
+    ("de/es", &["german", "spanish"]),
+    ("hindi", &["hindi"]),
+    ("cjk", &["japanese", "chinese"]),
+    ("english", &[]),
+];
+
+fn group_of(sample: &str) -> &'static str {
+    GROUPS
+        .iter()
+        .find(|(_, names)| names.contains(&sample))
+        .map_or("english", |(group, _)| group)
+}
+
+fn group_row(label: String, records: &[Record], config: &Config) {
+    let mut line = format!("{label:<20}");
+    for (group, _) in GROUPS {
+        let mut tally = Tally::default();
+        for record in records
+            .iter()
+            .filter(|record| group_of(&record.sample) == group)
+        {
+            if let Some(shown) = show(record, config) {
+                tally.add(&shown, &record.rest);
+            }
+        }
+        line += &format!(
+            " | {group} shown {:>4} wrong% {:>5.1} word-wrong% {:>5.1} stray% {:>5.1} saved/shown {:>5.1}%",
+            tally.shown,
+            ratio(tally.wrong, tally.shown),
+            ratio(tally.shown - tally.word_right, tally.shown),
+            ratio(tally.stray, tally.shown),
+            ratio(tally.saved, tally.shown_chars)
+        );
+    }
+    println!("{line}");
 }
 
 pub fn print_sweep(records: &[Record], config: &Config) {
     println!(
-        "\nsweep over {} requests at fixed positions (post hoc, same completions)",
+        "
+sweep over {} requests at fixed positions (post hoc, same completions)",
         records.len()
     );
-    for threshold in MEAN_THRESHOLDS {
+    for threshold in FIRST_THRESHOLDS {
         let tuned = Config {
-            min_mean_logprob: threshold,
+            min_first_word_logprob: threshold,
             ..config.clone()
         };
-        sweep_row(format!("min_mean {threshold}"), records, &tuned);
+        sweep_row(format!("min_first {threshold}"), records, &tuned);
+    }
+    for threshold in WORD_END_THRESHOLDS {
+        let tuned = Config {
+            min_word_end_logprob: threshold,
+            ..config.clone()
+        };
+        group_row(format!("word_end {threshold}"), records, &tuned);
+    }
+    for floor in CONTEXT_FLOORS {
+        let early: Vec<&Record> = records
+            .iter()
+            .filter(|record| record.before.trim().chars().count() < floor)
+            .collect();
+        let mut tally = Tally::default();
+        for record in &early {
+            if let Some(shown) = show(record, config) {
+                tally.add(&shown, &record.rest);
+            }
+        }
+        println!(
+            "context under {floor:>2}: requests {:>4} shown {:>4} wrong% {:>5.1} saved/shown {:>5.1}%",
+            early.len(),
+            tally.shown,
+            ratio(tally.wrong, tally.shown),
+            ratio(tally.saved, tally.shown_chars)
+        );
     }
     for words in WORD_LIMITS {
         let tuned = Config {
@@ -318,4 +446,59 @@ pub fn print_sweep(records: &[Record], config: &Config) {
         };
         sweep_row(format!("max_words {words}"), records, &tuned);
     }
+    for min_first_word_logprob in GRID_FIRST {
+        for min_word_end_logprob in GRID_WORD_END {
+            for max_words in GRID_WORDS {
+                let tuned = Config {
+                    min_first_word_logprob,
+                    min_word_end_logprob,
+                    max_words,
+                    ..config.clone()
+                };
+                grid_row(records, &tuned);
+            }
+        }
+    }
+}
+
+pub fn dump(records: &[Record], config: &Config, path: &str) {
+    let mut out = String::from(
+        "sample,kind,partial,context,last,first,mean,tokens,stop,word_right,stray,accepted,chars\n",
+    );
+    for record in records {
+        let Some(shown) = show(record, config) else {
+            continue;
+        };
+        let partial = split_partial(&record.before).1.trim();
+        let kind = if partial.is_empty() {
+            "start"
+        } else if record.completion.text.starts_with(char::is_whitespace) {
+            "next"
+        } else {
+            "mid"
+        };
+        let last = match record.before.trim_end().chars().last() {
+            Some(c) if c.is_alphanumeric() => "word",
+            Some('.' | '!' | '?') => "sentence",
+            Some(',' | ';' | ':') => "clause",
+            Some(_) => "symbol",
+            None => "empty",
+        };
+        let word = next_word(&shown.text);
+        out += &format!(
+            "{},{kind},{},{},{last},{},{},{},{:?},{},{},{},{}\n",
+            record.sample,
+            partial.chars().count(),
+            record.before.trim().chars().count(),
+            record.completion.first_word_logprob.unwrap_or(f32::NAN),
+            record.completion.mean_logprob.unwrap_or(f32::NAN),
+            record.completion.tokens,
+            record.completion.stop,
+            u8::from(!word.trim().is_empty() && record.rest.starts_with(word)),
+            u8::from(shown.accepted < shown.text.chars().count()),
+            shown.accepted,
+            shown.text.chars().count(),
+        );
+    }
+    std::fs::write(path, out).expect("write dump");
 }
