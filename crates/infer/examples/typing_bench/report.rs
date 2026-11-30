@@ -440,3 +440,45 @@ sweep over {} requests at fixed positions (post hoc, same completions)",
         }
     }
 }
+
+pub fn dump(records: &[Record], config: &Config, path: &str) {
+    let mut out = String::from(
+        "sample,kind,partial,context,last,first,mean,tokens,stop,word_right,stray,accepted,chars\n",
+    );
+    for record in records {
+        let Some(shown) = show(record, config) else {
+            continue;
+        };
+        let partial = split_partial(&record.before).1.trim();
+        let kind = if partial.is_empty() {
+            "start"
+        } else if record.completion.text.starts_with(char::is_whitespace) {
+            "next"
+        } else {
+            "mid"
+        };
+        let last = match record.before.trim_end().chars().last() {
+            Some(c) if c.is_alphanumeric() => "word",
+            Some('.' | '!' | '?') => "sentence",
+            Some(',' | ';' | ':') => "clause",
+            Some(_) => "symbol",
+            None => "empty",
+        };
+        let word = next_word(&shown.text);
+        out += &format!(
+            "{},{kind},{},{},{last},{},{},{},{:?},{},{},{},{}\n",
+            record.sample,
+            partial.chars().count(),
+            record.before.trim().chars().count(),
+            record.completion.first_word_logprob.unwrap_or(f32::NAN),
+            record.completion.mean_logprob.unwrap_or(f32::NAN),
+            record.completion.tokens,
+            record.completion.stop,
+            u8::from(!word.trim().is_empty() && record.rest.starts_with(word)),
+            u8::from(shown.accepted < shown.text.chars().count()),
+            shown.accepted,
+            shown.text.chars().count(),
+        );
+    }
+    std::fs::write(path, out).expect("write dump");
+}

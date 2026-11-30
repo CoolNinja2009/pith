@@ -14,7 +14,7 @@ use pith_core::{
 };
 use pith_infer::{LlamaModelHandle, LlamaSession};
 use report::{
-    Prompt, Record, Shown, Stats, print_estimator, print_header, print_row, print_sweep, show,
+    Prompt, Record, Shown, Stats, dump, print_estimator, print_header, print_row, print_sweep, show,
 };
 use samples::Sample;
 
@@ -42,6 +42,7 @@ struct Options {
     warm: bool,
     start: Option<usize>,
     titles: bool,
+    dump: Option<String>,
 }
 
 fn parse<T: std::str::FromStr>(key: &str, value: &str) -> T {
@@ -67,6 +68,7 @@ fn options() -> Options {
         warm: false,
         start: None,
         titles: true,
+        dump: None,
     };
     for arg in args {
         let Some((key, value)) = arg.split_once('=') else {
@@ -95,6 +97,7 @@ fn options() -> Options {
             "warm" => options.warm = parse(key, value),
             "start" => options.start = Some(parse(key, value)),
             "titles" => options.titles = parse(key, value),
+            "dump" => options.dump = Some(value.to_string()),
             _ => panic!("unknown option {key}"),
         }
     }
@@ -321,7 +324,7 @@ fn replay(
                 record.rest.chars().take(24).collect::<String>(),
             );
         }
-        if options.sweep {
+        if options.sweep || options.dump.is_some() {
             all.push(record);
         }
         position += moved;
@@ -451,5 +454,8 @@ fn main() {
     }
     if options.sweep {
         print_sweep(&records, &options.config);
+    }
+    if let Some(path) = &options.dump {
+        dump(&records, &options.config, path);
     }
 }
