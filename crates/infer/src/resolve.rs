@@ -1,58 +1,24 @@
-use std::cell::Cell;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use pith_core::{Config, Model, ModelPreset, available_cores};
+use pith_core::{Config, Model, ModelPreset, Transfer, available_cores};
 
-use crate::models::{ModelSpec, download, find_local, preset};
+use crate::Failure;
+use crate::models::{download, find_local, preset};
 use crate::worker::{Backend, cpu_supported};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DownloadProgress {
-    pub done: u64,
-    pub total: u64,
-}
-
-impl DownloadProgress {
-    pub fn percent(self) -> u64 {
-        self.done * 100 / self.total.max(1)
-    }
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Stage {
-    Downloading(DownloadProgress),
+    Downloading(Transfer),
     Loading { file: String },
 }
 
 impl From<&Stage> for Model {
     fn from(stage: &Stage) -> Self {
         match stage {
-            Stage::Downloading(progress) => Self::Downloading {
-                percent: progress.percent(),
-            },
+            Stage::Downloading(transfer) => Self::Downloading(*transfer),
             Stage::Loading { .. } => Self::Loading,
         }
     }
-}
-
-fn download_model(
-    spec: &ModelSpec,
-    models: &Path,
-    superseded: &dyn Fn() -> bool,
-    on_stage: &dyn Fn(Stage),
-) -> Result<PathBuf, String> {
-    let reported = Cell::new(0);
-    on_stage(Stage::Downloading(DownloadProgress {
-        done: 0,
-        total: spec.bytes,
-    }));
-    download(spec, models, superseded, &|done, total| {
-        let progress = DownloadProgress { done, total };
-        if progress.percent() > reported.get() {
-            reported.set(progress.percent());
-            on_stage(Stage::Downloading(progress));
-        }
-    })
 }
 
 pub fn resolve_backend(
@@ -61,7 +27,7 @@ pub fn resolve_backend(
     models: &Path,
     superseded: &dyn Fn() -> bool,
     on_stage: &dyn Fn(Stage),
-) -> Result<Backend, String> {
+) -> Result<Backend, Failure> {
     if let Some(url) = config.remote_url.clone() {
         return Ok(Backend::Remote {
             url,
@@ -69,7 +35,7 @@ pub fn resolve_backend(
         });
     }
     cpu_supported().map_err(|missing| {
-        format!("this CPU lacks {missing}, which the built-in model needs; set remote_url in settings to use a server instead")
+        Failure::once(format!("this CPU lacks {missing}, which the built-in model needs; set remote_url in settings to use a server instead"))
     })?;
     let spec = preset(config.preset(recommended));
     let model_path = match config
@@ -78,7 +44,9 @@ pub fn resolve_backend(
         .or_else(|| find_local(models, spec))
     {
         Some(path) => path,
-        None => download_model(spec, models, superseded, on_stage)?,
+        None => download(spec, models, superseded, &|transfer| {
+            on_stage(Stage::Downloading(transfer))
+        })?,
     };
     on_stage(Stage::Loading {
         file: model_path

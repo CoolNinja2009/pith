@@ -1,3 +1,4 @@
+mod failure;
 #[cfg(feature = "llama")]
 mod llama;
 mod models;
@@ -9,12 +10,14 @@ mod slots;
 mod update;
 mod worker;
 
+pub use failure::Failure;
 #[cfg(feature = "llama")]
 pub use llama::{LlamaModelHandle, LlamaSession};
 pub use models::{
-    LARGE_MODEL, ModelSpec, SMALL_MODEL, STANDARD_MODEL, download, find_local, preset,
+    LARGE_MODEL, ModelSpec, SMALL_MODEL, STANDARD_MODEL, download, download_with_idle_limit,
+    find_local, partial_path, preset,
 };
 pub use remote::RemoteCompleter;
-pub use resolve::{DownloadProgress, Stage, resolve_backend};
+pub use resolve::{Stage, resolve_backend};
 pub use update::{Release, UpdateCheck, UpdateFailure, check_for_update};
 pub use worker::{Backend, DoneCallback, Prepare, ReadyCallback, Worker, cpu_supported};

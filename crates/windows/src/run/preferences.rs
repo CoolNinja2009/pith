@@ -1,8 +1,9 @@
 use std::time::SystemTime;
 
-use pith_core::{Event, Model, PauseSpan, Preferences, Setting};
+use pith_core::{Event, PauseSpan, Preferences, Setting};
 
 use super::App;
+use crate::onboarding::Event as OnboardingEvent;
 use crate::system::clock::local_time;
 use crate::system::power::Power;
 
@@ -42,8 +43,16 @@ impl App {
         }
     }
 
+    pub(super) fn retry_model(&mut self) {
+        if !self.presenter.standing.can_retry() {
+            return;
+        }
+        self.presenter.onboard(OnboardingEvent::Retry);
+        self.reload_model();
+    }
+
     fn reload_model(&mut self) {
-        self.presenter.standing.set_model(Model::Loading);
+        self.presenter.standing.reload();
         self.worker.reload(self.prefs.saved().clone());
         self.refresh();
     }

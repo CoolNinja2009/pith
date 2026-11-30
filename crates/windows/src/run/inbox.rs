@@ -129,7 +129,11 @@ impl App {
             }
             Err(error) => {
                 log(&format!("error: {error}"));
-                self.model_changed(Model::Failed(error.clone()), OnboardingEvent::Failed(error));
+                self.model_changed(
+                    Model::Failed(error.clone()),
+                    OnboardingEvent::Failed(error.clone()),
+                );
+                self.presenter.announce_model_failed(&error);
             }
         }
     }
@@ -137,10 +141,9 @@ impl App {
     fn model_preparing(&mut self, stage: Stage) {
         let model = Model::from(&stage);
         match stage {
-            Stage::Downloading(progress) => self.model_changed(
-                model,
-                OnboardingEvent::Progress(progress.done, progress.total),
-            ),
+            Stage::Downloading(transfer) => {
+                self.model_changed(model, OnboardingEvent::Progress(transfer))
+            }
             Stage::Loading { file } => {
                 log(&format!("loading {file}"));
                 self.model_changed(model, OnboardingEvent::Loading);
@@ -149,8 +152,11 @@ impl App {
     }
 
     fn model_changed(&mut self, model: Model, event: OnboardingEvent) {
-        self.presenter.standing.set_model(model);
+        let arrived = self.presenter.standing.set_model(model);
         self.refresh();
         self.presenter.onboard(event);
+        if arrived {
+            self.presenter.announce_model_ready();
+        }
     }
 }
