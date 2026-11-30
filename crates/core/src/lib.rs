@@ -21,7 +21,7 @@ pub use context::budget::estimate_tokens;
 pub use context::field::{AFTER_CHARS, FieldParts, Surrounding, is_redacted};
 pub use context::nearby::{CueKind, Nearby, NearbyCache, RawCue, WALK};
 pub use context::policy::{SkipReason, check};
-pub use context::prompt::{CompletionRequest, build, suggestion};
+pub use context::prompt::{CompletionRequest, Gate, build, suggestion};
 pub use engine::{Action, Engine, Event, SelectOutcome};
 pub use input::chord::{Chord, Key};
 pub use input::keys::{Binding, KeyAction, Keys, Press, PressQueue, Registrar};

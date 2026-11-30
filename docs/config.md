@@ -26,7 +26,7 @@ Every setting lives in `%APPDATA%\Pith\config\config.toml`. An invalid value is 
 | `force_trigger_key` | Ctrl+Shift+Space | asks for a suggestion now, even where short or non-prose text is skipped |
 | `idle_unload_secs` | 300 | free the model after this much idle time (0 = never) |
 | `pause_on_battery_saver` | true | pause and free the model while battery saver is on; PCs without a battery are unaffected |
-| `auto_pause_after` | 12 | stop suggesting in an app after this many ignored suggestions in a row (0 = never); the tray offers Resume |
+| `auto_pause_after` | 12 | stop suggesting in an app after this many ignored suggestions in a row (0 = never); the tray offers Resume. Before that, each of the first three ignored suggestions in a row raises both confidence floors by 0.1 in that app, and taking a suggestion lowers them again |
 | `smart_space` | false | add a space after accepting the last word of a suggestion |
 | `typo_fix` | true | offer the correction of a misspelled word you just finished, using the Windows spell checker |
 | `blocked_apps` | [] | extra process names to ignore. Terminals, password managers and sign-in screens are always ignored, and so are code editors unless listed in `allowed_apps` |

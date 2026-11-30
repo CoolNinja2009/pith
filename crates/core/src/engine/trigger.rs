@@ -4,7 +4,7 @@ use crate::context::policy::check_forced;
 use crate::{FieldSnapshot, SkipReason, check};
 
 impl Engine {
-    fn is_forced(&self, field: &FieldSnapshot) -> bool {
+    pub(super) fn is_forced(&self, field: &FieldSnapshot) -> bool {
         self.forced.as_ref().is_some_and(|key| key.matches(field))
     }
 

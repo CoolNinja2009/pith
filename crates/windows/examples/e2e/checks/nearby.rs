@@ -1,22 +1,22 @@
 use std::time::{Duration, Instant};
 
 use pith_core::{Config, Primer, WALK, build};
-use pith_windows::APPS;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::w;
 
+use crate::harness::fixtures::rig_config;
 use crate::harness::rig::Rig;
 
 pub(crate) fn nearby_context(rig: &mut Rig) {
     let form = rig.form;
     let on = Config {
         nearby_context: true,
-        ..Config::with_apps(&APPS)
+        ..rig_config()
     };
     let off = Config {
         nearby_context: false,
-        ..Config::with_apps(&APPS)
+        ..rig_config()
     };
     rig.probe.set_config(&off);
     let started = Instant::now();
@@ -90,7 +90,7 @@ pub(crate) fn nearby_context(rig: &mut Rig) {
         guarded.as_ref().is_none_or(|s| s.nearby.is_empty()),
         format!("{:?}", guarded.map(|s| s.nearby)),
     );
-    rig.probe.set_config(&Config::with_apps(&APPS));
+    rig.probe.set_config(&rig_config());
     unsafe { SetWindowTextW(subject, w!("Quarterly numbers")).expect("restore subject") };
     rig.use_field(rig.a);
 }

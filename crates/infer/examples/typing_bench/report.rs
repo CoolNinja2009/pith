@@ -1,5 +1,5 @@
 use pith_core::{
-    After, Completion, Config, Primer, exceeds_words, next_word, split_partial, suggestion,
+    After, Completion, Config, Gate, Primer, exceeds_words, next_word, split_partial, suggestion,
 };
 
 pub const MISS_TOKENS: usize = 16;
@@ -51,7 +51,15 @@ fn accepted_chars(suggestion: &str, rest: &str) -> usize {
 }
 
 pub fn show(record: &Record, config: &Config) -> Option<Shown> {
-    let text = suggestion(&record.completion, &record.before, &record.after, config)?;
+    let text = suggestion(
+        &record.completion,
+        &record.before,
+        &record.after,
+        config,
+        Gate::Auto {
+            ignored_in_a_row: 0,
+        },
+    )?;
     let common = text
         .chars()
         .zip(record.rest.chars())
@@ -158,6 +166,9 @@ impl Stats {
                 &record.before,
                 &After::default(),
                 config,
+                Gate::Auto {
+                    ignored_in_a_row: 0,
+                },
             );
             self.held += usize::from(!record.after.text().is_empty() && unconstrained.is_some());
             return;

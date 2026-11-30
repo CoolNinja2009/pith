@@ -1,13 +1,14 @@
 use std::time::Duration;
 
 use pith_core::{Action, Config};
-use pith_windows::{APPS, KeyAction};
+use pith_windows::KeyAction;
 
 use crate::common::overlay_visible;
 use crate::harness::actions::{
     inserted, is_auto_paused, is_hide, is_request, is_show, last_show, requests,
 };
 use crate::harness::fixtures::PROSE;
+use crate::harness::fixtures::rig_config;
 use crate::harness::rig::Rig;
 
 pub(crate) fn auto_pause_on_ignore(rig: &mut Rig) {
@@ -112,12 +113,12 @@ pub(crate) fn pause_and_resume(rig: &mut Rig) {
     );
     rig.probe.set_config(&Config {
         enabled: false,
-        ..Config::with_apps(&APPS)
+        ..rig_config()
     });
     let paused = rig.read(field);
     rig.probe.set_config(&Config {
         enabled: true,
-        ..Config::with_apps(&APPS)
+        ..rig_config()
     });
     let resumed = rig.read(field);
     rig.check(

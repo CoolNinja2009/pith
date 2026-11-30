@@ -34,6 +34,8 @@ How Pith decides to speak:
 - **The rest of a word you are typing** is shown when the model is confident in it among the words that start with your letters (`min_word_end_logprob`). After one or two letters many words fit, so Pith waits for more.
 - **Your letters are matched the way the model reads text.** The part of the word you typed is split into the model's usual pieces and the next piece must cover the rest of it, so the model never has to spell your word letter by letter (which made it guess odd endings like "that" -> "thats").
 - **Stopping early.** A suggestion ends at the first later token the model is unsure of (`min_continue_logprob`), so it stops before it starts guessing.
+- **Ignored suggestions.** Each suggestion you type past without taking makes the next one in that app need a little more confidence, up to three steps; taking one resets it. After 12 in a row Pith pauses in that app until you resume it from the tray.
+- **When you ask.** The force-trigger key always shows the model's best guess, since you asked for one.
 - **Too little text.** Nothing is suggested until there are 12 characters of text to go on (`min_context_chars`).
 - **Scripts without spaces.** Chinese, Japanese, Thai, Lao, Khmer and Myanmar always need a confident first word.
 

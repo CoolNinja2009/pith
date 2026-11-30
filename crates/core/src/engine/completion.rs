@@ -4,7 +4,8 @@ use super::show::Shown;
 use super::{Action, Engine, Phase};
 use crate::context::policy::enough_context;
 use crate::{
-    Completion, CompletionRequest, FieldSnapshot, Primer, TriggerMode, build, check, suggestion,
+    Completion, CompletionRequest, FieldSnapshot, Gate, Primer, TriggerMode, build, check,
+    suggestion,
 };
 
 impl Engine {
@@ -73,7 +74,15 @@ impl Engine {
         self.phase = Phase::Idle;
         let Ok(completion) = result else { return };
         let Some(field) = &self.field else { return };
-        let Some(text) = suggestion(&completion, &field.before, &field.after, &self.config) else {
+        let gate = if self.is_forced(field) {
+            Gate::Asked
+        } else {
+            Gate::Auto {
+                ignored_in_a_row: self.ignores.in_a_row(&field.app),
+            }
+        };
+        let Some(text) = suggestion(&completion, &field.before, &field.after, &self.config, gate)
+        else {
             return;
         };
         if field.placement.is_none() {

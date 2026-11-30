@@ -1,13 +1,14 @@
 use std::time::Duration;
 
-use pith_core::{Action, Config, Placement, SkipReason, Suffix, check};
-use pith_windows::{APPS, KeyAction};
+use pith_core::{Action, Placement, SkipReason, Suffix, check};
+use pith_windows::KeyAction;
 use windows::Win32::Foundation::HWND;
 
 use crate::common::{overlay_visible, window_rect};
 use crate::harness::actions::{inserted, is_request, is_show, last_show, requests, visible_text};
 use crate::harness::edit::{get_text, select, send_text, set_text};
 use crate::harness::fixtures::PROSE;
+use crate::harness::fixtures::rig_config;
 use crate::harness::rig::Rig;
 use crate::harness::screen::{caret_screen, monitor_of, monitor_rect, move_host, pill_body};
 use crate::harness::text::{tail, utf16_len, word_count};
@@ -85,7 +86,7 @@ fn last_placement(seen: &[Action]) -> Option<Placement> {
 fn midline_reader(rig: &mut Rig) {
     let field = rig.a;
     let prefix = PROSE[0];
-    let config = Config::with_apps(&APPS);
+    let config = rig_config();
     for suffix in ["", "   "].into_iter().chain(CLOSING_SUFFIXES) {
         rig.fresh_at(field, &format!("{prefix}{suffix}"), utf16_len(prefix));
         let snapshot = rig.read(field);

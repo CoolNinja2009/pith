@@ -286,7 +286,8 @@ impl Completer for LlamaSession<'_> {
                 output.extend_from_slice(&piece[remaining.len()..]);
                 remaining.clear();
             } else {
-                if scored > 0 && logprob < request.min_continue_logprob {
+                let worded = valid_utf8_prefix(&output).contains(char::is_alphanumeric);
+                if worded && logprob < request.min_continue_logprob {
                     break StopReason::LowConfidence;
                 }
                 output.extend_from_slice(&piece);
