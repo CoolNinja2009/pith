@@ -271,6 +271,7 @@ struct Tally {
     shown: usize,
     wrong: usize,
     word_right: usize,
+    stray: usize,
     saved: usize,
     shown_chars: usize,
 }
@@ -281,6 +282,7 @@ impl Tally {
         self.shown += 1;
         self.wrong += usize::from(shown.wrong());
         self.word_right += usize::from(!word.trim().is_empty() && rest.starts_with(word));
+        self.stray += usize::from(shown.accepted < shown.text.chars().count());
         self.saved += shown.accepted;
         self.shown_chars += shown.text.chars().count();
     }
@@ -301,9 +303,10 @@ fn sweep_row(label: String, records: &[Record], config: &Config) {
         part.add(&shown, &record.rest);
     }
     println!(
-        "{label:<20} shown {:>4} wrong% {:>5.1} word-right% {:>5.1} saved/req {:>5.2} saved/shown {:>5.1}% | start {:>4} {:>5.1}% | mid {:>4} {:>5.1}%",
+        "{label:<20} shown {:>4} wrong% {:>5.1} stray% {:>5.1} word-right% {:>5.1} saved/req {:>5.2} saved/shown {:>5.1}% | start {:>4} {:>5.1}% | mid {:>4} {:>5.1}%",
         all.shown,
         ratio(all.wrong, all.shown),
+        ratio(all.stray, all.shown),
         ratio(all.word_right, all.shown),
         all.saved as f64 / records.len().max(1) as f64,
         ratio(all.saved, all.shown_chars),
@@ -315,7 +318,30 @@ fn sweep_row(label: String, records: &[Record], config: &Config) {
 }
 
 const CONTEXT_FLOORS: [usize; 4] = [4, 8, 12, 16];
-const WORD_END_THRESHOLDS: [f32; 6] = [f32::NEG_INFINITY, -3.0, -2.5, -2.0, -1.5, -1.0];
+const WORD_END_THRESHOLDS: [f32; 8] = [f32::NEG_INFINITY, -3.0, -2.0, -1.5, -1.0, -0.6, -0.3, -0.1];
+const GRID_FIRST: [f32; 5] = [-1.0, -0.8, -0.6, -0.4, -0.2];
+const GRID_WORD_END: [f32; 6] = [f32::NEG_INFINITY, -1.5, -1.0, -0.8, -0.6, -0.4];
+const GRID_WORDS: [usize; 3] = [2, 3, 6];
+
+fn grid_row(records: &[Record], config: &Config) {
+    let mut tally = Tally::default();
+    for record in records {
+        if let Some(shown) = show(record, config) {
+            tally.add(&shown, &record.rest);
+        }
+    }
+    println!(
+        "grid first {:>5} word_end {:>5} words {:>2}: shown {:>4} wrong% {:>5.1} word-wrong% {:>5.1} stray% {:>5.1} saved/req {:>5.2}",
+        config.min_first_word_logprob,
+        config.min_word_end_logprob,
+        config.max_words,
+        tally.shown,
+        ratio(tally.wrong, tally.shown),
+        ratio(tally.shown - tally.word_right, tally.shown),
+        ratio(tally.stray, tally.shown),
+        tally.saved as f64 / records.len().max(1) as f64,
+    );
+}
 const GROUPS: [(&str, &[&str]); 4] = [
     ("de/es", &["german", "spanish"]),
     ("hindi", &["hindi"]),
@@ -343,9 +369,11 @@ fn group_row(label: String, records: &[Record], config: &Config) {
             }
         }
         line += &format!(
-            " | {group} shown {:>4} wrong% {:>5.1} saved/shown {:>5.1}%",
+            " | {group} shown {:>4} wrong% {:>5.1} word-wrong% {:>5.1} stray% {:>5.1} saved/shown {:>5.1}%",
             tally.shown,
             ratio(tally.wrong, tally.shown),
+            ratio(tally.shown - tally.word_right, tally.shown),
+            ratio(tally.stray, tally.shown),
             ratio(tally.saved, tally.shown_chars)
         );
     }
@@ -397,5 +425,18 @@ sweep over {} requests at fixed positions (post hoc, same completions)",
             ..config.clone()
         };
         sweep_row(format!("max_words {words}"), records, &tuned);
+    }
+    for min_first_word_logprob in GRID_FIRST {
+        for min_word_end_logprob in GRID_WORD_END {
+            for max_words in GRID_WORDS {
+                let tuned = Config {
+                    min_first_word_logprob,
+                    min_word_end_logprob,
+                    max_words,
+                    ..config.clone()
+                };
+                grid_row(records, &tuned);
+            }
+        }
     }
 }

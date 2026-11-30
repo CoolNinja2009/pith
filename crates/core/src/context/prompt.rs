@@ -64,13 +64,13 @@ pub fn build(field: &FieldSnapshot, config: &Config, primer: &Primer) -> Complet
     }
 }
 
-fn after_a_word(before: &str) -> bool {
+fn finishes_the_word(before: &str, completion: &str) -> bool {
     let partial = split_partial(before).1.trim();
-    !partial.is_empty() && spaces_words(partial)
+    !partial.is_empty() && spaces_words(partial) && !completion.starts_with(char::is_whitespace)
 }
 
 fn confident_enough(completion: &Completion, before: &str, config: &Config) -> bool {
-    let floor = if after_a_word(before) {
+    let floor = if finishes_the_word(before, &completion.text) {
         config.min_word_end_logprob
     } else {
         config.min_first_word_logprob

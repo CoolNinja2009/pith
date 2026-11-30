@@ -302,10 +302,11 @@ fn replay(
         after_junk = false;
         if options.verbose {
             println!(
-                "  {:>5.0} ms ev {:>3} tok {:>2} pos {:>4} {:?} -> {:?} (rest {:?})",
+                "  {:>5.0} ms ev {:>3} tok {:>2} first {:>6.2} pos {:>4} {:?} -> {:?} (rest {:?})",
                 record.ms,
                 record.evaluated,
                 record.completion.tokens,
+                record.completion.first_word_logprob.unwrap_or(f32::NAN),
                 position,
                 record
                     .before

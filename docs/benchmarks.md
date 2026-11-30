@@ -30,12 +30,12 @@ Per sample (`standard`, offline replay; "saved" assumes every right suggestion i
 | Chinese | 10% | 0% | 81 ms | 110 ms |
 
 How Pith decides to speak:
-- **While the caret touches a word** (you are typing it, or just finished it), the suggestion is shown as soon as the model has an answer. The letters you typed already narrow it down. Gating here hid more right suggestions than wrong ones.
-- **After a space**, a new word is shown only when the model is confident in it (`min_first_word_logprob`). Most guesses there were wrong, so Pith stays quiet unless it is sure.
+- **The next word** (after a space, or right after a word you finished) is shown only when the model is confident in it (`min_first_word_logprob`). Most guesses there are wrong, so Pith stays quiet unless it is sure.
+- **The rest of a word you are typing** is shown when the model is confident in it among the words that start with your letters (`min_word_end_logprob`). After one or two letters many words fit, so Pith waits for more.
+- **Your letters are matched the way the model reads text.** The part of the word you typed is split into the model's usual pieces and the next piece must cover the rest of it, so the model never has to spell your word letter by letter (which made it guess odd endings like "that" -> "thats").
 - **Stopping early.** A suggestion ends at the first later token the model is unsure of (`min_continue_logprob`), so it stops before it starts guessing.
 - **Too little text.** Nothing is suggested until there are 12 characters of text to go on (`min_context_chars`).
-- **Scripts without spaces.** Chinese, Japanese, Thai, Lao, Khmer and Myanmar always need a confident first word, so Chinese suggestions are rare with the `standard` model.
-- **Weak spots.** Hindi is the weakest language for the small models.
+- **Scripts without spaces.** Chinese, Japanese, Thai, Lao, Khmer and Myanmar always need a confident first word.
 
 ## Per model
 

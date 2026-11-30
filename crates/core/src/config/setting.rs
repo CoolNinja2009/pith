@@ -17,23 +17,32 @@ pub enum Suggestions {
 impl Suggestions {
     pub const ALL: [Self; 3] = [Self::Fewer, Self::Normal, Self::More];
 
-    fn thresholds(self) -> (f32, usize) {
+    fn thresholds(self) -> (f32, f32, usize) {
         match self {
-            Self::Fewer => (-0.6, 24),
-            Self::Normal => {
-                let default = Config::default();
-                (default.min_first_word_logprob, default.min_context_chars)
-            }
-            Self::More => (-1.6, 6),
+            Self::Fewer => (-0.2, -0.4, 24),
+            Self::Normal => Self::current(&Config::default()),
+            Self::More => (-0.6, -1.0, 6),
         }
     }
 
+    fn current(config: &Config) -> (f32, f32, usize) {
+        (
+            config.min_first_word_logprob,
+            config.min_word_end_logprob,
+            config.min_context_chars,
+        )
+    }
+
     pub fn apply(self, config: &mut Config) {
-        (config.min_first_word_logprob, config.min_context_chars) = self.thresholds();
+        (
+            config.min_first_word_logprob,
+            config.min_word_end_logprob,
+            config.min_context_chars,
+        ) = self.thresholds();
     }
 
     pub fn of(config: &Config) -> Option<Self> {
-        let current = (config.min_first_word_logprob, config.min_context_chars);
+        let current = Self::current(config);
         Self::ALL
             .into_iter()
             .find(|level| level.thresholds() == current)
@@ -427,7 +436,7 @@ note = "kept"
         assert!(!text.contains("Zoom"), "{text}");
         assert!(
             text.contains(
-                "min_first_word_logprob = -1.6
+                "min_first_word_logprob = -0.6
 "
             ),
             "{text}"
