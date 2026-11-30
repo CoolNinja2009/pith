@@ -39,6 +39,11 @@ impl Shown {
     }
 }
 
+fn first_word_right(suggestion: &str, rest: &str) -> bool {
+    let word = next_word(suggestion);
+    !word.trim().is_empty() && rest.starts_with(word)
+}
+
 fn accepted_chars(suggestion: &str, rest: &str) -> usize {
     let mut taken = 0;
     loop {
@@ -115,6 +120,7 @@ pub struct Stats {
     exact: usize,
     partial: usize,
     wrong: usize,
+    word_wrong: usize,
     held: usize,
     copied: usize,
     prompts: usize,
@@ -174,6 +180,7 @@ impl Stats {
             return;
         };
         self.shown += 1;
+        self.word_wrong += usize::from(!first_word_right(&shown.text, &record.rest));
         self.copied += usize::from(copies(&shown.text, &record.primer));
         if shown.wrong() {
             self.wrong += 1;
@@ -202,6 +209,7 @@ impl Stats {
         self.exact += other.exact;
         self.partial += other.partial;
         self.wrong += other.wrong;
+        self.word_wrong += other.word_wrong;
         self.held += other.held;
         self.copied += other.copied;
         self.prompts += other.prompts;
@@ -215,7 +223,7 @@ impl Stats {
 
 pub fn print_header() {
     println!(
-        "{:<14} {:>4} {:>11} {:>7} {:>6} {:>6} {:>7} {:>6} {:>6} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>6}",
+        "{:<14} {:>4} {:>11} {:>7} {:>6} {:>6} {:>7} {:>6} {:>6} {:>7} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>5} {:>6}",
         "sample",
         "req",
         "word hit",
@@ -225,6 +233,7 @@ pub fn print_header() {
         "partial",
         "wrong",
         "wrong%",
+        "1stword%",
         "held",
         "p50",
         "p90",
@@ -240,7 +249,7 @@ pub fn print_header() {
 
 pub fn print_row(name: &str, stats: &Stats) {
     println!(
-        "{:<14} {:>4} {:>4}/{:<4}{:>2.0}% {:>6.1} {:>6} {:>6} {:>7} {:>6} {:>6.1} {:>5} {:>5.0} {:>5.0} {:>5.1} {:>5.0} {:>5.0} {:>5.0} {:>5} {:>5.0} {:>6}",
+        "{:<14} {:>4} {:>4}/{:<4}{:>2.0}% {:>6.1} {:>6} {:>6} {:>7} {:>6} {:>6.1} {:>7.1} {:>5} {:>5.0} {:>5.0} {:>5.1} {:>5.0} {:>5.0} {:>5.0} {:>5} {:>5.0} {:>6}",
         name,
         stats.requests,
         stats.word_hits,
@@ -252,6 +261,7 @@ pub fn print_row(name: &str, stats: &Stats) {
         stats.partial,
         stats.wrong,
         ratio(stats.wrong, stats.shown),
+        ratio(stats.word_wrong, stats.shown),
         stats.held,
         percentile(&stats.ms, 0.5),
         percentile(&stats.ms, 0.9),
@@ -289,10 +299,9 @@ struct Tally {
 
 impl Tally {
     fn add(&mut self, shown: &Shown, rest: &str) {
-        let word = next_word(&shown.text);
         self.shown += 1;
         self.wrong += usize::from(shown.wrong());
-        self.word_right += usize::from(!word.trim().is_empty() && rest.starts_with(word));
+        self.word_right += usize::from(first_word_right(&shown.text, rest));
         self.stray += usize::from(shown.accepted < shown.text.chars().count());
         self.saved += shown.accepted;
         self.shown_chars += shown.text.chars().count();
