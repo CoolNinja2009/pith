@@ -4,30 +4,32 @@ i5-9300H laptop, CPU only, 4 threads, `standard` model. Latency and accuracy com
 
 | | |
 |---|---|
-| Model work per keystroke while typing | median 81 ms, p90 158 ms, plus the 120 ms pause detection |
+| Model work per keystroke while typing | median 83 ms, p90 169 ms, plus the 120 ms pause detection |
 | First suggestion in a field you just opened | 40-150 ms: Pith reads the field and loads the model when you click into it, not on your first keystroke |
-| Keystrokes saved if every right suggestion is accepted | 44% |
-| Shown suggestions that are wrong | 28% |
+| Keystrokes saved if every right suggestion is accepted | 34% |
+| Shown suggestions whose first word is wrong | 21% |
 | RAM with the model loaded | ~600 MB |
 | RAM idle | ~30 MB before the first suggestion, ~50 MB after the model unloads |
 | Binary | one 7.4 MB exe, no webview, no installer, no runtime DLLs |
 
-Per sample (`standard`, offline replay; "saved" assumes every right suggestion is accepted, "wrong" is the share of shown suggestions that disagree with what was typed next):
+Per sample (`standard`, offline replay; "saved" assumes every right suggestion is accepted, "wrong" is the share of shown suggestions whose first word is not the next word typed):
 
 | Sample | Saved | Wrong | p50 | p90 |
 |---|---|---|---|---|
-| English work email | 45% | 17% | 81 ms | 139 ms |
-| English casual chat | 36% | 25% | 62 ms | 103 ms |
-| English Slack | 40% | 28% | 75 ms | 107 ms |
-| English bullet lists | 50% | 26% | 81 ms | 137 ms |
-| English with numbers and URLs | 31% | 40% | 103 ms | 241 ms |
-| English with corrections | 63% | 16% | 80 ms | 158 ms |
-| English long document | 51% | 24% | 75 ms | 141 ms |
-| German | 45% | 25% | 80 ms | 145 ms |
-| Spanish | 45% | 29% | 83 ms | 181 ms |
-| Hindi | 19% | 66% | 158 ms | 408 ms |
-| Japanese | 37% | 47% | 81 ms | 106 ms |
-| Chinese | 10% | 0% | 81 ms | 110 ms |
+| English work email | 31% | 10% | 82 ms | 122 ms |
+| English casual chat | 34% | 11% | 62 ms | 100 ms |
+| English Slack | 26% | 21% | 73 ms | 125 ms |
+| English bullet lists | 31% | 24% | 75 ms | 120 ms |
+| English with numbers and URLs | 30% | 31% | 112 ms | 296 ms |
+| English with corrections | 54% | 13% | 81 ms | 167 ms |
+| English long document | 35% | 18% | 80 ms | 155 ms |
+| German | 41% | 32% | 89 ms | 147 ms |
+| Spanish | 43% | 19% | 80 ms | 143 ms |
+| Hindi | 25% | 38% | 164 ms | 373 ms |
+| Japanese | 17% | 20% | 106 ms | 208 ms |
+| Chinese | 9% | 14% | 90 ms | 152 ms |
+
+Wrong suggestions cannot reach zero: the model predicts, and a model that is never wrong never speaks. Pith stays quiet unless it is likely right, the way Gmail Smart Compose and other shipped autocomplete do. Suggestions → Fewer in Settings trades more silence for fewer wrong words; More does the opposite.
 
 How Pith decides to speak:
 - **The next word** (after a space, or right after a word you finished) is shown only when the model is confident in it (`min_first_word_logprob`). Most guesses there are wrong, so Pith stays quiet unless it is sure.
@@ -43,10 +45,10 @@ How Pith decides to speak:
 
 | `model` | File | Download | RAM loaded | Median / p90 per keystroke | Keystrokes saved | Wrong | Notes |
 |---|---|---|---|---|---|---|---|
-| `small` | SmolLM2-360M Q4_K_M | 271 MB | ~370 MB | 58 / 114 ms | 35% | 34% | English-focused, loads in about 0.2 s |
-| `standard` | Qwen3-0.6B-Base Q4_K_M | 397 MB | ~590 MB | 81 / 158 ms | 44% | 28% | multilingual, the common choice |
-| `large` | Qwen3-1.7B-Base Q4_K_M | 1107 MB | ~1270 MB | 205 / 409 ms | 47% | 26% | multilingual, best suggestions, about 2.5 times slower than standard |
+| `small` | SmolLM2-360M Q4_K_M | 271 MB | ~370 MB | 59 / 129 ms | 30% | 29% | English-focused, loads in about 0.2 s |
+| `standard` | Qwen3-0.6B-Base Q4_K_M | 397 MB | ~590 MB | 83 / 169 ms | 34% | 21% | multilingual, the common choice |
+| `large` | Qwen3-1.7B-Base Q4_K_M | 1107 MB | ~1270 MB | 221 / 472 ms | 39% | 24% | multilingual, saves the most typing, about 2.7 times slower; not more accurate than standard |
 
-Measured with `typing_bench warm=true` on the same laptop (4 threads, 8 logical cores, 16 GB; 1,200 to 1,400 keystrokes over 12 samples). RAM is the peak private memory of the process while loaded. Latency depends on your CPU, so read the milliseconds as relative.
+Measured with `typing_bench warm=true` on the same laptop (4 threads, 8 logical cores, 16 GB; 1,400 to 1,500 keystrokes over 12 samples). RAM is the peak private memory of the process while loaded. Latency depends on your CPU, so read the milliseconds as relative.
 
 Pith recommends a model from the memory and logical cores it finds: `large` with at least 13.2 GB of RAM and 12 cores, `standard` with at least 5.6 GB and 4 cores, `small` otherwise. Until you choose one in Settings, Pith uses the recommendation.
