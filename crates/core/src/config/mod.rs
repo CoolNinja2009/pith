@@ -125,6 +125,14 @@ force_trigger_key = \"WIN+shift+Space\"",
             ("trigger_mode = \"manual\"", true),
             ("trigger_mode = \"manual\"\nforce_trigger = false", false),
             ("trigger_mode = \"sometimes\"", false),
+            ("tab_accepts = \"phrase\"", true),
+            ("tab_accepts = \"all\"", true),
+            ("tab_accepts = \"word\"", false),
+            ("tab_accepts = \"\"", false),
+            ("reply_max_tokens = 200", true),
+            ("reply_max_tokens = 0", false),
+            ("reply_max_tokens = 1000", true),
+            ("context_tokens = 100", true),
             ("accept_keys = [\"Right\", \"Tab\"]", true),
             ("accept_keys = []", true),
             ("accept_keys = [\"Tab\", \"Tab\"]", false),
@@ -154,6 +162,28 @@ force_trigger_key = \"WIN+shift+Space\"",
                 .model_path,
             None
         );
+    }
+
+    #[test]
+    fn the_reply_budget_is_cut_to_the_model_context_and_old_small_contexts_still_load() {
+        for (context, reply, expected) in [
+            (1024, 80, 80),
+            (128, 80, 64),
+            (100, 80, 36),
+            (80, 80, 16),
+            (1024, 5000, 960),
+        ] {
+            let config = Config::from_toml(
+                &format!(
+                    "context_tokens = {context}
+reply_max_tokens = {reply}"
+                ),
+                &AppCatalog::EMPTY,
+            )
+            .unwrap();
+            assert_eq!(config.for_reply().max_tokens, expected, "{context} {reply}");
+            assert!(config.for_reply().max_tokens >= config.max_tokens);
+        }
     }
 
     #[test]
@@ -214,6 +244,7 @@ max_words = 4",
 }
 
 const MIN_CONTEXT_HEADROOM: u32 = 64;
+const DEFAULT_REPLY_TOKENS: usize = 80;
 const LOOKBACK_WINDOWS: usize = 16;
 const MAX_DEBOUNCE_MS: u64 = 5_000;
 pub const MIN_GHOST_OPACITY: u8 = 10;
@@ -231,8 +262,17 @@ pub enum TriggerMode {
     Manual,
 }
 
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum TabAccepts {
+    #[default]
+    Phrase,
+    All,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Keymap {
+    pub tab_accepts: TabAccepts,
     pub accept_all: Vec<Chord>,
     pub accept_word: Vec<Chord>,
     pub trigger: Option<Chord>,
@@ -253,6 +293,7 @@ pub struct Config {
     pub debounce_ms: u64,
     pub max_tokens: usize,
     pub max_words: usize,
+    pub reply_max_tokens: usize,
     #[serde(serialize_with = "shortest_decimal")]
     pub min_continue_logprob: f32,
     #[serde(serialize_with = "shortest_decimal")]
@@ -264,6 +305,7 @@ pub struct Config {
     pub smart_space: bool,
     pub typo_fix: bool,
     pub trigger_mode: TriggerMode,
+    pub tab_accepts: TabAccepts,
     pub accept_keys: Vec<Chord>,
     pub accept_word_keys: Vec<Chord>,
     pub accept_race_ms: u64,
@@ -299,6 +341,7 @@ impl Default for Config {
             debounce_ms: 120,
             max_tokens: 16,
             max_words: 6,
+            reply_max_tokens: DEFAULT_REPLY_TOKENS,
             min_continue_logprob: -0.8,
             min_first_word_logprob: -1.0,
             min_word_end_logprob: -1.2,
@@ -308,6 +351,7 @@ impl Default for Config {
             smart_space: false,
             typo_fix: true,
             trigger_mode: TriggerMode::Auto,
+            tab_accepts: TabAccepts::default(),
             accept_keys: vec![Chord::plain(Key::Tab)],
             accept_word_keys: vec![
                 Chord {
@@ -388,6 +432,7 @@ impl Config {
 
     pub fn keymap(&self) -> Keymap {
         Keymap {
+            tab_accepts: self.tab_accepts,
             accept_all: self.accept_keys.clone(),
             accept_word: self.accept_word_keys.clone(),
             trigger: self.force_trigger.then_some(self.force_trigger_key),
@@ -445,6 +490,10 @@ impl Config {
         let rules = [
             (self.max_words >= 1, "max_words must be at least 1"),
             (self.max_tokens >= 1, "max_tokens must be at least 1"),
+            (
+                self.reply_max_tokens >= 1,
+                "reply_max_tokens must be at least 1",
+            ),
             (self.context_chars >= 1, "context_chars must be at least 1"),
             (
                 self.context_tokens as usize >= self.max_tokens + MIN_CONTEXT_HEADROOM as usize,
@@ -498,6 +547,25 @@ impl Config {
         } else {
             (available / 2).clamp(1, 4)
         }
+    }
+
+    pub fn reply_tokens(&self) -> usize {
+        let room = (self.context_tokens as usize).saturating_sub(MIN_CONTEXT_HEADROOM as usize);
+        self.reply_max_tokens.min(room)
+    }
+
+    pub fn for_reply(&self) -> Self {
+        let tokens = self.reply_tokens();
+        Self {
+            max_tokens: tokens,
+            max_words: tokens,
+            min_continue_logprob: f32::NEG_INFINITY,
+            ..self.clone()
+        }
+    }
+
+    pub fn can_reply(&self) -> bool {
+        self.uses_nearby() && self.remote_url.is_none()
     }
 
     pub fn uses_nearby(&self) -> bool {

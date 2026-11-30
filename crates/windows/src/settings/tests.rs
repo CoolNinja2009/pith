@@ -82,14 +82,18 @@ fn choices_select_one_segment_and_apply_their_setting() {
     click(&window, "Fewer");
     click(&window, "Short");
     click(&window, "Only when I ask");
+    click(&window, "Everything");
     assert_eq!(
         take_events(),
         [
             UiEvent::Apply(Setting::Suggestions(Suggestions::Fewer)),
             UiEvent::Apply(Setting::Length(Length::Short)),
             UiEvent::Apply(Setting::TriggerMode(pith_core::TriggerMode::Manual)),
+            UiEvent::Apply(Setting::TabAccepts(pith_core::TabAccepts::All)),
         ]
     );
+    assert!(!checked(&window, "A phrase"));
+    assert!(checked(&window, "Everything"));
     assert!(checked(&window, "Fewer"));
     assert!(checked(&window, "Short"));
     assert!(checked(&window, "Only when I ask"));
@@ -105,13 +109,13 @@ fn a_recorded_key_rebinds_and_a_taken_key_explains_itself() {
     click(&window, "Keep the suggestion: Tab");
     assert_eq!(
         read(|model| model.recording),
-        Some(Some((KeyAction::AcceptAll, 0)))
+        Some(Some((KeyAction::Accept, 0)))
     );
     send(window.hwnd, WM_RECORDED, 0, VK_F9.0 as isize);
     assert_eq!(
         take_events(),
         [UiEvent::Apply(Setting::Bind(
-            KeyAction::AcceptAll,
+            KeyAction::Accept,
             0,
             Some(Chord::parse("F9").unwrap())
         ))]

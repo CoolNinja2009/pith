@@ -1,6 +1,7 @@
 mod accept;
 mod auto_pause;
 mod recent;
+mod reply;
 mod trigger;
 mod typing;
 
@@ -65,6 +66,11 @@ fn kinds(out: &[Action]) -> Vec<&'static str> {
             _ => "other",
         })
         .collect()
+}
+
+fn only_shows(out: &[Action]) -> bool {
+    out.iter()
+        .all(|action| matches!(action, Action::Show { .. }))
 }
 
 fn blind(before: &str) -> FieldSnapshot {

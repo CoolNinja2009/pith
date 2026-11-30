@@ -21,6 +21,7 @@ use crate::session::stats::Counts;
 use crate::style::Harvest;
 use crate::text::typo::{Declined, Finished};
 use crate::{Config, FieldSnapshot, Recall, Recent, StyleMemory};
+use accept::Span;
 use correction::Offer;
 use dismissal::Dismissal;
 pub use events::{Action, Event};
@@ -28,6 +29,7 @@ use ignore::IgnoreTracker;
 use replacing::Replacing;
 pub use replacing::SelectOutcome;
 use show::Shown;
+use trigger::Asked;
 
 enum Phase {
     Idle,
@@ -46,7 +48,7 @@ pub struct Engine {
     crowded_at: Option<(FieldKey, String)>,
     armed: bool,
     ignores: IgnoreTracker,
-    forced: Option<FieldKey>,
+    forced: Option<Asked>,
     unlanded: Vec<String>,
     replacing: Option<Replacing>,
     replaced: u64,
@@ -144,8 +146,9 @@ impl Engine {
             Event::Completed { generation, result } => {
                 self.on_completed(generation, result, &mut out)
             }
-            Event::AcceptAll => self.on_accept(false, &mut out),
-            Event::AcceptWord => self.on_accept(true, &mut out),
+            Event::Accept => self.on_accept(Span::of_tab(self.config.tab_accepts), &mut out),
+            Event::AcceptWord => self.on_accept(Span::Word, &mut out),
+            Event::InsertFailed => self.on_insert_failed(&mut out),
             Event::Dismiss => self.on_dismiss(&mut out),
             Event::Drawn(drawn) => self.on_drawn(drawn, &mut out),
             Event::Spelled {

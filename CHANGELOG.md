@@ -12,9 +12,13 @@ All notable changes to Pith are listed here. The format follows [Keep a Changelo
 - A failed start shows a plain reason (no internet, no disk space, damaged file) and a Retry button in the welcome window and a Retry item in the tray menu, on Windows and Linux.
 - Recent work (Windows). Turn on Use what I worked on recently in Settings, Privacy and Pith remembers text from the windows you looked at in the last 45 minutes. A suggestion can then use a date, a price or a name from another window, and a small label under it says where it came from (`from chrome: Calendar`). It is off by default, kept in memory only, never saved, and forgotten when you pause Pith, lock your PC or quit. It never reads password boxes, sign-in pages, private windows, password managers or apps you turned Pith off in. Setting: `recent_work`. See [using-pith.md](docs/using-pith.md).
 - `typing_bench` takes `recent=on|off|noise` and `recall=true` to measure recent work on its own replay samples.
+- Tab keeps the next phrase instead of the whole suggestion: up to the next comma, semicolon, colon, full stop or similar mark in any script, never inside a word, a number such as `3.5`, a link or `e.g.`. The rest stays in grey for the next Tab. `tab_accepts = "all"`, or Tab keeps in Settings, General, brings back keeping everything. Shift+Tab, Ctrl+Right and Esc work as before.
+- Writing a reply: in an empty box, or one with under 12 characters, with a message to answer nearby, the force-trigger key writes a reply of up to three sentences, kept whole with Tab. It stops at a full stop and takes up to `reply_max_tokens` (80). Typing and the speed of normal suggestions are not touched.
 
 ### Changed
 
+- After you update, Tab keeps the next phrase instead of the whole suggestion. To keep everything as before, choose Everything under Tab keeps in Settings, General, or set `tab_accepts = "all"` in `config.toml`. Shift+Tab, Ctrl+Right and Esc are unchanged.
+- When a kept phrase cannot be pasted (the clipboard was busy or changed, or the app did not take the paste), Pith hides what was left of the suggestion instead of inserting it out of order on the next Tab. While a kept phrase is still landing, the rest of the suggestion shows in a pill below the caret and moves back inline once the text is in.
 - While the last bytes are checked, the welcome window reads "Checking the download" instead of jumping straight to "Loading the model".
 
 ## [0.2.0] - 2026-11-30
