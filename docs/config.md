@@ -24,6 +24,8 @@ Every setting lives in `%APPDATA%\Pith\config\config.toml`. An invalid value is 
 | `accept_race_ms` | 150 | a key pressed this soon after a suggestion appears goes to the app, so a Tab you were already typing is not swallowed |
 | `force_trigger` | true | register the force-trigger key |
 | `force_trigger_key` | Ctrl+Shift+Space | asks for a suggestion now, even where short or non-prose text is skipped |
+| `toggle_key` | none | a key that turns Pith on or off from any app, e.g. `"Ctrl+Shift+F9"`. It needs Ctrl or Alt, or a function key, because it works everywhere and a plain key would stop you typing. Turning on also ends a pause you started. Pith shows a notice with the new state |
+| `tab_through_key` | none | a key that types a real Tab into the app while a suggestion is showing, e.g. `"Ctrl+Shift+Tab"` (Ctrl and Shift only; Alt and Win would open a menu). The held Ctrl or Shift is lifted for that one Tab. Without a suggestion the key does nothing special |
 | `idle_unload_secs` | 300 | free the model after this much idle time (0 = never) |
 | `pause_on_battery_saver` | true | pause and free the model while battery saver is on; PCs without a battery are unaffected |
 | `auto_pause_after` | 12 | stop suggesting in an app after this many ignored suggestions in a row (0 = never); the tray offers Resume. Before that, each of the first three ignored suggestions in a row raises both confidence floors by 0.1 in that app, and taking a suggestion lowers them again |
@@ -34,6 +36,7 @@ Every setting lives in `%APPDATA%\Pith\config\config.toml`. An invalid value is 
 | `nearby_context` | true | read the label, subject and last message around the box to help the suggestion; never password boxes, never sent to a remote server |
 | `nearby_tokens` | 300 | most tokens of that text added to the prompt, at most half of `context_tokens` |
 | `style_memory` | false | learn the finished sentences in which you accept a suggestion and use the latest three from the same app as examples; stored encrypted on Windows, never sent |
+| `check_updates` | false | ask GitHub once a week for a newer release and show a notice (a tray balloon on Windows, a desktop notice on Linux). Off until you turn it on in Settings, General or here. It sends one request to `api.github.com` for this repository's releases, with no text and no identifier, and installs nothing. The time of the last check and the last version announced are kept in `updates.toml` in the data folder |
 | `typing_wpm` | 40 | your typing speed, used for the time-saved estimate (1 to 500) |
 | `remote_url` | none | use an OpenAI-compatible `/v1/completions` server instead of the local model; `https`, or `http` to this computer |
 | `remote_model` | none | the `model` name sent to that server |

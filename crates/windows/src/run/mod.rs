@@ -1,4 +1,5 @@
 mod commands;
+mod diagnostics;
 mod effects;
 mod inbox;
 mod keyboard;
@@ -10,7 +11,7 @@ mod style;
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 
-use pith_core::{Config, Engine, ModelPreset, Observer, Preferences, TrayCommand};
+use pith_core::{Config, Engine, ModelPreset, Observer, Preferences, TrayCommand, UpdateWatch};
 use pith_infer::Worker;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::HiDpi::{
@@ -81,6 +82,7 @@ struct App {
     style: Style,
     inbox: Inbox,
     inbound: Receiver<Inbound>,
+    updates: UpdateWatch,
 }
 
 impl App {
@@ -117,12 +119,14 @@ impl App {
             worker,
             speller,
             style: Style::open(options.data_dir.as_deref()),
+            updates: UpdateWatch::open(options.data_dir.as_deref()),
             data_dir: options.data_dir,
             erasing: None,
             inbox,
             inbound,
         };
         app.keyboard.set_trigger(config.enabled);
+        app.keyboard.set_toggle(true);
         if app.prefs.paused() {
             app.sync();
         }
@@ -171,6 +175,7 @@ impl App {
     fn poll(&mut self) -> bool {
         self.collect_stats();
         self.expire_pause();
+        self.weekly_update_check();
         self.presenter.poll(&self.prefs);
         if self.engine.config().enabled {
             self.reader.poke();

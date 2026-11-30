@@ -4,6 +4,7 @@ mod context;
 mod engine;
 mod input;
 mod log;
+mod redact;
 mod render;
 mod session;
 mod style;
@@ -25,7 +26,8 @@ pub use context::prompt::{CompletionRequest, Gate, build, suggestion};
 pub use engine::{Action, Engine, Event, SelectOutcome};
 pub use input::chord::{Chord, Key};
 pub use input::keys::{Binding, KeyAction, Keys, Press, PressQueue, Registrar};
-pub use log::{init_log, log, log_completion};
+pub use log::{current_log, init_log, log, log_completion, log_tail};
+pub use redact::{hide_paths, hide_remote};
 pub use render::color::{CHANNEL_MAX, Rgb, argb};
 pub use render::emphasis::Emphasis;
 pub use render::ink::{blend, ink, median_by_luminance, next_word_alpha};
@@ -39,8 +41,9 @@ pub use render::scene::{
 };
 pub use render::shading::{Pill, PillStyle, Scheme, Shading};
 pub use session::copy::duration;
+pub use session::diagnostics::Diagnostics;
 pub use session::observer::Observer;
-pub use session::pause::{Pause, PauseSpan, Pauses};
+pub use session::pause::{APP_PAUSE_MINUTES, Pause, PauseSpan, Pauses};
 pub use session::preferences::Preferences;
 pub use session::standing::Standing;
 pub use session::stats::{Counts, Day, HISTORY_DAYS, Ledger, Stats};
@@ -48,6 +51,7 @@ pub use session::status::{Model, Status};
 pub use session::tray::{
     ForegroundApp, QUIT_LABEL, RESUME_LABEL, TrayCommand, TrayView, auto_paused_label, menu_line,
 };
+pub use session::updates::{CheckOrigin, CheckResult, UpdateWatch};
 pub use style::{PlainVault, Primer, Sample, Sentence, StyleMemory, StyleStore, Vault};
 pub use text::suffix::{After, Suffix};
 pub use text::typo::{Correction, Label, Spelling};

@@ -1,4 +1,4 @@
-use pith_core::{Event, TrayCommand, log};
+use pith_core::{CheckOrigin, Event, TrayCommand, log};
 use pith_infer::UpdateCheck;
 
 use super::App;
@@ -37,6 +37,7 @@ impl App {
                 }
             }
             UiEvent::Command(command) => return self.command(command),
+            UiEvent::CopyDiagnostics => self.copy_diagnostics(),
             UiEvent::OpenConfigFile => {
                 if let Some(path) = self.prefs.config_path() {
                     open_path(path);
@@ -77,6 +78,7 @@ impl App {
             TrayCommand::Resume => self.resume(),
             TrayCommand::ResumeApp(app) => self.dispatch(Event::Resume(app)),
             TrayCommand::ChangeApp => self.change_foreground_app(),
+            TrayCommand::PauseApp => self.toggle_app_pause(),
             TrayCommand::Open => self.presenter.open_settings(&self.prefs),
             TrayCommand::Quit => return true,
         }
@@ -89,7 +91,7 @@ impl App {
         match self.presenter.update() {
             Update::Done(UpdateCheck::Available(release)) => open_target(&release.url),
             Update::Checking => {}
-            Update::Idle | Update::Done(_) => self.start_update_check(),
+            Update::Idle | Update::Done(_) => self.start_update_check(CheckOrigin::Manual),
         }
     }
 

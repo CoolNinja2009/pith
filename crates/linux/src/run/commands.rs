@@ -1,13 +1,16 @@
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use pith_core::{Event, PauseSpan, TrayCommand, log};
+use pith_core::{CheckOrigin, Event, PauseSpan, TrayCommand, log};
+use pith_infer::{UpdateCheck, check_for_update};
 
 use super::handle::Flow;
 use super::{App, Start};
 use crate::host::{local_clock, notify, open_config};
+use crate::shared::Inbound;
 
 const PAUSE_CHECK: Duration = Duration::from_secs(5);
+const UPDATE_POLL: Duration = Duration::from_secs(60 * 60);
 const WELCOME: &str = "Pith is running. Its icon is in the system tray.";
 const WELCOME_WITHOUT_TRAY: &str = "Pith is running without a tray icon because this desktop shows none. Run pith --settings to open its settings file.";
 
@@ -26,6 +29,7 @@ impl App {
             TrayCommand::Resume => self.resume(),
             TrayCommand::ResumeApp(app) => self.dispatch(Event::Resume(app)),
             TrayCommand::ChangeApp => self.change_foreground_app(),
+            TrayCommand::PauseApp => self.toggle_app_pause(),
             TrayCommand::Open => self.open_settings(),
             TrayCommand::Quit => return Flow::Stop,
         }
@@ -78,6 +82,50 @@ impl App {
         };
         self.prefs.pauses.start(span, clock, SystemTime::now());
         self.sync();
+    }
+
+    pub(super) fn weekly_update_check(&mut self) {
+        self.timers.start_update_check(UPDATE_POLL);
+        if self.prefs.saved().check_updates && self.updates.due(SystemTime::now()) {
+            self.updates.begin();
+            let inbox = self.inbox.clone();
+            std::thread::spawn(move || {
+                inbox.post(Inbound::Update(check_for_update(), CheckOrigin::Weekly))
+            });
+        }
+    }
+
+    pub(super) fn update_done(&mut self, result: UpdateCheck, origin: CheckOrigin) {
+        log(&format!("update check: {result:?}"));
+        let announce = self
+            .updates
+            .finished(SystemTime::now(), result.outcome(), origin);
+        if let UpdateCheck::Available(release) = result
+            && announce
+            && self.prefs.saved().check_updates
+        {
+            notify(format!(
+                "Pith {} is available: {}",
+                release.version, release.url
+            ));
+        }
+    }
+
+    pub(super) fn toggle(&mut self) {
+        let notice = self.prefs.toggle();
+        self.sync();
+        notify(notice.to_string());
+    }
+
+    fn toggle_app_pause(&mut self) {
+        let (Some(app), Some(clock)) =
+            (self.shell.standing.app().map(str::to_string), local_clock())
+        else {
+            return;
+        };
+        if self.prefs.toggle_app_pause(&app, clock, SystemTime::now()) {
+            self.sync();
+        }
     }
 
     fn resume(&mut self) {

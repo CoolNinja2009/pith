@@ -1,6 +1,8 @@
 # Using Pith
 
-The tray shows what Pith is doing (Ready, Paused until 14:35, Skipped: password field, Loading model). It pauses Pith for 15 minutes, an hour or until you resume, and turns it off in the app you were just using. Check for updates in the same menu asks GitHub once for the latest release and shows the result there; the release page opens in your browser only when you click it. In a code editor, which Pith skips by default, the same item reads Allow Pith in that app.
+The tray shows what Pith is doing (Ready, Paused until 14:35, Skipped: password field, Loading model). It pauses Pith for 15 minutes, an hour or until you resume, turns it off in the app you were just using, and turns it off there for 15 minutes only (Turn off in this app for 15 min; the same item then reads Off in this app until 14:35 and resumes when you click it). Check for updates in the same menu asks GitHub once for the latest release and shows the result there; the release page opens in your browser only when you click it. With Check for updates weekly on in Settings, General (off by default), Pith asks by itself once a week and shows a notice the first time it sees a newer version; it never downloads or installs anything. In a code editor, which Pith skips by default, the same item reads Allow Pith in that app.
+
+Two keys are yours to set, in Settings, Shortcuts or in `config.toml`. Turn Pith on or off works in every app and shows a notice with the new state. Send a real Tab, while a suggestion is showing, types a normal Tab into the app instead of keeping the suggestion; it uses Ctrl and Shift only. Both are empty until you pick a key, so nothing is taken from other apps by default.
 
 Settings changes apply at once:
 
@@ -11,7 +13,7 @@ Settings changes apply at once:
 - Your stats: suggestions seen and accepted today and in total, and the time they saved you
 - The apps with their own setting: where Pith is turned off, and the code editors where you turned it on
 - Start with Windows (off by default)
-- Open data folder, Delete model and data
+- Open data folder, Copy diagnostics (version, system, model, settings and the last 50 log lines, with no text you typed, for bug reports; on Linux `pith --diagnostics` prints the same), Delete model and data
 
 Settings also warns when something else suggests in the same fields: Windows text suggestions for hardware keyboards (with a button to turn them off), PhraseExpress or Lightkey.
 
@@ -20,6 +22,12 @@ When an app reports no caret, or a caret Pith cannot trust, the suggestion shows
 The pill is also used when the only text after the caret on the line is closing punctuation, such as `)`, `]`, `"`, `.`, `?`, `」` or `）。` (closing brackets and quotes, and terminal punctuation in any script, by Unicode property). Pith suggests the words that belong before it and shows them in a pill that starts at the caret, just below its line, so the suggestion never sits on top of the punctuation. In a field with several lines the pill covers the start of the line under the caret while it is shown. The pill spans from the caret to the right edge of the field (or of the screen when the app does not report a field) and wraps up to four lines. When the suggestion does not fit, Pith cuts it to the longest run of whole words that does and still fits the rules above, and accepting inserts only those; when not even one word fits on the first row, nothing is shown, the tray says "Skipped: no room for the suggestion", and Pith tries once more when the window or the caret moves and again whenever you edit the text. Resizing a field without moving the caret does not count as a move unless the pill is anchored to the field itself, so Pith usually waits until you type. This applies to every pill and to the ghost text, so what you accept is always what you saw. A suggestion that repeats the punctuation after the caret is dropped (`could you send it` before `?`, not `could you send it?`), and so is one that ends in a comma, semicolon or colon (or the equivalent in another script), ends a sentence in front of punctuation that already ends one (`soon.` before `).`), closes a bracket it did not open or runs over more than one sentence (an abbreviation such as `Dr. Smith` counts as a sentence break, so suggestions containing one are dropped). Accepting inserts at the caret and leaves the punctuation where it is. Any other text after the caret on the line (a word, an opening bracket, a symbol) still skips the suggestion.
 
 Pith pauses and frees the model while Windows battery saver is on.
+
+## First run
+
+The first start opens a welcome window. It shows the model downloading, then loading, then `Model ready` with a green tick. Once the model is ready, a practice box opens with the start of a sentence. Click at the end of it and pause for a second: the rest appears in grey. Press Tab to keep it all, Shift+Tab to keep one word and Esc to hide it. Each key in the window gets a tick the first time it works in the practice box. The keys shown are the ones in your settings.
+
+Tab can clash with other tools that suggest text: Word and Outlook text predictions, Gmail Smart Compose and Windows text suggestions. The welcome window says how to turn those off, and [troubleshooting.md](troubleshooting.md) lists the steps, along with an ordered checklist for when no suggestion shows.
 
 ## Typo fixes
 

@@ -4,13 +4,14 @@ use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use pith_core::{Config, ModelPreset, Observer, TrayCommand};
+use pith_core::{Chord, Config, ModelPreset, Observer, TrayCommand};
 use pith_infer::{Backend, Worker};
 use pith_windows::{Inbound, Inbox, InsertMode, Options, Reader, Source, Start, run};
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
 
+use crate::checks::diagnostics::copy_diagnostics;
 use crate::checks::document::{long_document, read_cost};
 use crate::checks::keys::{
     accept_is_one_undo_step, accept_word_then_rest, forced_trigger, keys_without_a_suggestion,
@@ -23,7 +24,7 @@ use crate::checks::onboarding::onboarding_checks;
 use crate::checks::overlay::{
     overlay_anchors_without_a_usable_caret, overlay_at_screen_edge, overlay_geometry,
 };
-use crate::checks::pause::{auto_pause_on_ignore, pause_and_resume};
+use crate::checks::pause::{auto_pause_on_ignore, pause_and_resume, toggle_hotkey};
 use crate::checks::privacy::password_field;
 use crate::checks::style::style_learning;
 use crate::checks::suggestion::{
@@ -70,6 +71,7 @@ fn main() {
     let form = spawn_form_window("Pith e2e form", 1000, 60);
     TARGET.store(a.edit, Ordering::SeqCst);
     let config = Config {
+        toggle_key: Chord::parse("Ctrl+F9").ok(),
         accept_race_ms: 0,
         ..rig_config()
     };
@@ -157,7 +159,7 @@ fn main() {
             data_dir: driver_data_dir,
             latencies: Vec::new(),
         };
-        let scenarios: [(&str, Scenario); 34] = [
+        let scenarios: [(&str, Scenario); 36] = [
             ("basic", basic_suggestions),
             ("accept", accept_word_then_rest),
             ("undo", accept_is_one_undo_step),
@@ -182,6 +184,8 @@ fn main() {
             ("nearby", nearby_context),
             ("caret", caret_moves),
             ("pause", pause_and_resume),
+            ("toggle", toggle_hotkey),
+            ("diagnostics", copy_diagnostics),
             ("switch", switching_fields),
             ("geometry", overlay_geometry),
             ("autopause", auto_pause_on_ignore),

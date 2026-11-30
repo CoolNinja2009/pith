@@ -1,8 +1,9 @@
+use std::path::PathBuf;
 use std::process::ExitCode;
 
-use pith_core::{init_log, log};
+use pith_core::{Config, Diagnostics, init_log, log};
 use pith_linux::{
-    APPS, Autostart, Consent, Inbound, Inbox, Options, Start, hardware, on_wayland, run,
+    APPS, Autostart, Consent, Inbound, Inbox, Options, Start, hardware, on_wayland, os_name, run,
     single_instance,
 };
 
@@ -13,6 +14,9 @@ use crate::setup::{
 
 const ALLOW_ACCESSIBILITY: &str = "--allow-accessibility";
 const OPEN_SETTINGS: &str = "--settings";
+const DIAGNOSTICS: &str = "--diagnostics";
+const HOME_VARIABLE: &str = "HOME";
+const NOT_CHECKED: &str = "not checked (run from the command line)";
 const FLAGS: &[Extra] = &[
     Extra {
         name: ALLOW_ACCESSIBILITY,
@@ -20,6 +24,10 @@ const FLAGS: &[Extra] = &[
     },
     Extra {
         name: OPEN_SETTINGS,
+        takes_value: false,
+    },
+    Extra {
+        name: DIAGNOSTICS,
         takes_value: false,
     },
 ];
@@ -38,15 +46,46 @@ fn autostart(cli: &Cli) -> Option<Autostart> {
     Some(autostart)
 }
 
+fn diagnostics() -> Result<(), String> {
+    let dirs = directories()?;
+    let paths = Paths::of(&dirs);
+    let (config, status) = match Config::peek(&paths.config, &APPS) {
+        Ok(config) => (config, NOT_CHECKED.to_string()),
+        Err(_) => (
+            Config::with_apps(&APPS),
+            format!("{NOT_CHECKED}; config.toml has an error, defaults shown"),
+        ),
+    };
+    let private: Vec<PathBuf> = std::env::var_os(HOME_VARIABLE)
+        .map(PathBuf::from)
+        .into_iter()
+        .chain([dirs.data_local_dir().to_path_buf(), paths.config.clone()])
+        .collect();
+    let report = Diagnostics {
+        os: &os_name(),
+        status: &status,
+        config: &config,
+        recommended: hardware().recommended_model(),
+        log: Some(&paths.log),
+        private: &private,
+    }
+    .report();
+    print!("{report}");
+    Ok(())
+}
+
 fn start() -> Result<(), String> {
+    let args: Vec<String> = std::env::args().collect();
+    let cli = Cli::parse(&args, &[FLAGS, hooks::FLAGS])?;
+    if cli.has(DIAGNOSTICS) {
+        return diagnostics();
+    }
     if on_wayland() {
         return Err(WAYLAND_MESSAGE.to_string());
     }
     let dirs = directories()?;
     let paths = Paths::of(&dirs);
     init_log(&paths.log);
-    let args: Vec<String> = std::env::args().collect();
-    let cli = Cli::parse(&args, &[FLAGS, hooks::FLAGS])?;
     let (config, notice) = load_config(&paths.config, &cli, &APPS)?;
     let (inbox, receiver) = Inbox::channel();
     let Some(_instance) =
