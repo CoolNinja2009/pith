@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use pith_core::{Placement, Rect, Rgb, TextStyle, is_rtl};
+use pith_core::{Label, Placement, Rect, Rgb, TextStyle, is_rtl};
 use pith_windows::{Picture, Sample, preview};
 
 use crate::capture::OUT_DIR;
@@ -24,9 +24,12 @@ enum Surface {
     Pill(&'static str, Option<&'static str>),
     Wrapped(&'static str, Option<&'static str>),
     Ghost(&'static str),
+    Source(&'static str),
 }
 
-const OVERLAY_ROWS: [Surface; 9] = [
+const SOURCE: &str = "from Chrome: Q3 invoice - Acme";
+
+const OVERLAY_ROWS: [Surface; 11] = [
     Surface::Pill(LATIN, Some("Tab")),
     Surface::Pill(LATIN, None),
     Surface::Wrapped(LONG, Some("Tab")),
@@ -36,6 +39,8 @@ const OVERLAY_ROWS: [Surface; 9] = [
     Surface::Pill(COMBINING, None),
     Surface::Ghost(LATIN),
     Surface::Ghost(ARABIC),
+    Surface::Source(SOURCE),
+    Surface::Source("from Slack"),
 ];
 
 fn paint_over(canvas: &mut [u8], width: i32, picture: &Picture) {
@@ -62,6 +67,7 @@ fn overlay_row(surface: &Surface, dpi: u32, dark: bool, backdrop: [u8; 3]) -> (i
             (*text, Placement::Anchored as fn(Rect) -> Placement, *hint)
         }
         Surface::Ghost(text) => (*text, Placement::Inline as fn(Rect) -> Placement, None),
+        Surface::Source(text) => (*text, Placement::Anchored as fn(Rect) -> Placement, None),
     };
     let side = if is_rtl(text) {
         OVERLAY_WIDTH - OVERLAY_PAD
@@ -79,18 +85,29 @@ fn overlay_row(surface: &Surface, dpi: u32, dark: bool, backdrop: [u8; 3]) -> (i
         ..caret
     };
     let ink = if dark { [0xE6; 3] } else { [0x1A; 3] };
-    let style = TextStyle {
-        family: Some("Segoe UI".into()),
-        px: Some(unit(FONT_PX) as f32),
-        color: Some(Rgb::from_channels(ink.map(u32::from))),
+    let style = if matches!(surface, Surface::Source(_)) {
+        TextStyle::default()
+    } else {
+        TextStyle {
+            family: Some("Segoe UI".into()),
+            px: Some(unit(FONT_PX) as f32),
+            color: Some(Rgb::from_channels(ink.map(u32::from))),
+        }
     };
     let placement = placement_of(if matches!(surface, Surface::Wrapped(..)) {
         narrow
     } else {
         caret
     });
+    let label = match surface {
+        Surface::Source(_) => Label {
+            text: text.to_string(),
+            strong: 0..0,
+        },
+        _ => Label::cut(text),
+    };
     let picture = preview(&Sample {
-        text,
+        label,
         placement,
         style: &style,
         dpi,
