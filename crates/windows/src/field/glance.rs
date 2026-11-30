@@ -1,0 +1,402 @@
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::time::{Duration, Instant};
+
+use pith_core::{Config, Glimpse, RAW_CHARS, log, may_recall};
+use windows::Win32::Foundation::{E_FAIL, HWND};
+use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::UI::Accessibility::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+use windows::core::Result;
+
+use crate::field::foreground::is_shell;
+use crate::field::reader::{Source, automation};
+use crate::system::instance::is_elevated;
+use crate::system::process::{process_name, window_pid, window_title};
+
+const TICK: Duration = Duration::from_millis(1000);
+const DWELL: Duration = Duration::from_millis(2500);
+const REFRESH: Duration = Duration::from_secs(60);
+const RETRY: Duration = Duration::from_secs(10);
+const QUIET: Duration = Duration::from_millis(1000);
+const BUDGET: Duration = Duration::from_millis(400);
+const MAX_NODES: usize = 400;
+const MAX_DEPTH: usize = 10;
+
+pub type SeenCallback = Box<dyn Fn(Glimpse) + Send>;
+
+pub struct Glance {
+    configs: Sender<Config>,
+}
+
+impl Glance {
+    pub fn spawn(source: Source, on_seen: SeenCallback) -> Self {
+        let (configs, rx) = channel();
+        if matches!(source, Source::Focused) {
+            std::thread::Builder::new()
+                .name("pith-glance".into())
+                .spawn(move || serve(rx, on_seen))
+                .expect("spawn glance thread");
+        }
+        Self { configs }
+    }
+
+    pub fn set_config(&self, config: &Config) {
+        let _ = self.configs.send(config.clone());
+    }
+}
+
+#[derive(Default)]
+struct Watch {
+    window: isize,
+    title: String,
+    ready: Option<Instant>,
+}
+
+impl Watch {
+    fn forget(&mut self) {
+        *self = Self::default();
+    }
+
+    fn due(&mut self, window: isize, title: &str, now: Instant) -> bool {
+        if self.window != window || self.title != title {
+            *self = Self {
+                window,
+                title: title.to_string(),
+                ready: Some(now + DWELL),
+            };
+        }
+        self.ready.is_some_and(|ready| now >= ready)
+    }
+
+    fn rest(&mut self, now: Instant, settled: bool) {
+        self.ready = Some(now + if settled { REFRESH } else { RETRY });
+    }
+}
+
+struct Budget(Instant);
+
+impl Budget {
+    fn start() -> Self {
+        Self(Instant::now())
+    }
+
+    fn spent(&self) -> bool {
+        self.0.elapsed() >= BUDGET
+    }
+
+    fn check(&self) -> Result<()> {
+        if self.spent() {
+            Err(E_FAIL.into())
+        } else {
+            Ok(())
+        }
+    }
+}
+
+enum Look {
+    Refused,
+    Failed,
+    Seen(Glimpse),
+}
+
+impl Look {
+    fn settled(&self) -> bool {
+        !matches!(self, Self::Failed)
+    }
+}
+
+fn quiet() -> bool {
+    let mut info = LASTINPUTINFO {
+        cbSize: size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    let known = unsafe { GetLastInputInfo(&mut info) }.as_bool();
+    let now = unsafe { windows::Win32::System::SystemInformation::GetTickCount() };
+    known && Duration::from_millis(u64::from(now.wrapping_sub(info.dwTime))) >= QUIET
+}
+
+fn serve(configs: Receiver<Config>, on_seen: SeenCallback) {
+    let automation = match automation() {
+        Ok(automation) => automation,
+        Err(error) => return log(&format!("recent work unavailable: {error}")),
+    };
+    let own_pid = std::process::id();
+    let mut config = Config::default();
+    let mut watch = Watch::default();
+    loop {
+        match configs.recv_timeout(TICK) {
+            Ok(next) => config = next,
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+        if !config.uses_recent() {
+            watch.forget();
+            continue;
+        }
+        let window = unsafe { GetForegroundWindow() };
+        if window.is_invalid() {
+            continue;
+        }
+        let now = Instant::now();
+        let title = window_title(window);
+        if !watch.due(window.0 as isize, &title, now) || !quiet() {
+            continue;
+        }
+        let look = look(&automation, &config, own_pid, window, &title);
+        watch.rest(now, look.settled());
+        let still_here =
+            unsafe { GetForegroundWindow() } == window && window_title(window) == title;
+        if let Look::Seen(glimpse) = look
+            && still_here
+        {
+            on_seen(glimpse);
+        }
+    }
+}
+
+fn look(
+    automation: &IUIAutomation,
+    config: &Config,
+    own_pid: u32,
+    window: HWND,
+    title: &str,
+) -> Look {
+    let Some(pid) = window_pid(window) else {
+        return Look::Refused;
+    };
+    if pid == own_pid || is_elevated(pid) || is_shell(window) {
+        return Look::Refused;
+    }
+    let Some(app) = process_name(pid) else {
+        return Look::Refused;
+    };
+    if !may_recall(config, &app, title) {
+        return Look::Refused;
+    }
+    let started = Instant::now();
+    match read(automation, config, &app, window) {
+        Ok(Some(text)) => {
+            log(&format!(
+                "recent work: {} chars, {} ms",
+                text.chars().count(),
+                started.elapsed().as_millis()
+            ));
+            Look::Seen(Glimpse {
+                app,
+                title: title.to_string(),
+                text,
+                at: Instant::now(),
+            })
+        }
+        Ok(None) => Look::Refused,
+        Err(_) => Look::Failed,
+    }
+}
+
+fn first(
+    root: &IUIAutomationElement,
+    condition: &IUIAutomationCondition,
+) -> Result<Option<IUIAutomationElement>> {
+    match unsafe { root.FindFirst(TreeScope_Descendants, condition) } {
+        Ok(found) => Ok(Some(found)),
+        Err(error) if error.code().is_ok() => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn focused_is_password(automation: &IUIAutomation) -> bool {
+    unsafe {
+        automation
+            .GetFocusedElement()
+            .and_then(|element| element.CurrentIsPassword())
+            .map(|password| password.as_bool())
+            .unwrap_or(true)
+    }
+}
+
+fn has_password(automation: &IUIAutomation, root: &IUIAutomationElement) -> Result<bool> {
+    unsafe {
+        let condition =
+            automation.CreatePropertyCondition(UIA_IsPasswordPropertyId, &VARIANT::from(true))?;
+        Ok(first(root, &condition)?.is_some())
+    }
+}
+
+fn read(
+    automation: &IUIAutomation,
+    config: &Config,
+    app: &str,
+    window: HWND,
+) -> Result<Option<String>> {
+    let budget = Budget::start();
+    unsafe {
+        let root = automation.ElementFromHandle(window)?;
+        let accessible = root.CurrentName()?.to_string();
+        if !may_recall(config, app, &accessible)
+            || focused_is_password(automation)
+            || has_password(automation, &root)?
+        {
+            return Ok(None);
+        }
+        budget.check()?;
+        if let Some(text) = visible_document_text(automation, &root, &budget)? {
+            return Ok(Some(text));
+        }
+        gather_text(automation, &root, &budget)
+    }
+}
+
+fn visible_document_text(
+    automation: &IUIAutomation,
+    root: &IUIAutomationElement,
+    budget: &Budget,
+) -> Result<Option<String>> {
+    unsafe {
+        let kind = VARIANT::from(UIA_DocumentControlTypeId.0);
+        let condition = automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &kind)?;
+        let Some(document) = first(root, &condition)? else {
+            return Ok(None);
+        };
+        let Ok(pattern) =
+            document.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+        else {
+            return Ok(None);
+        };
+        let ranges = pattern.GetVisibleRanges()?;
+        let mut text = String::new();
+        let mut chars = 0;
+        for position in 0..ranges.Length()? {
+            budget.check()?;
+            let left = RAW_CHARS.saturating_sub(chars);
+            if left == 0 {
+                break;
+            }
+            let limit = i32::try_from(left).unwrap_or(i32::MAX);
+            let piece = ranges.GetElement(position)?.GetText(limit)?.to_string();
+            chars += piece.chars().count();
+            text.push_str(&piece);
+            text.push('\n');
+        }
+        Ok(Some(text))
+    }
+}
+
+struct Gather<'a> {
+    walker: IUIAutomationTreeWalker,
+    request: IUIAutomationCacheRequest,
+    budget: &'a Budget,
+    nodes: usize,
+    chars: usize,
+    text: String,
+    refused: bool,
+}
+
+fn gather_text(
+    automation: &IUIAutomation,
+    root: &IUIAutomationElement,
+    budget: &Budget,
+) -> Result<Option<String>> {
+    unsafe {
+        let request = automation.CreateCacheRequest()?;
+        for property in [
+            UIA_NamePropertyId,
+            UIA_ControlTypePropertyId,
+            UIA_IsOffscreenPropertyId,
+            UIA_IsPasswordPropertyId,
+        ] {
+            request.AddProperty(property)?;
+        }
+        let mut gather = Gather {
+            walker: automation.ControlViewWalker()?,
+            request,
+            budget,
+            nodes: 0,
+            chars: 0,
+            text: String::new(),
+            refused: false,
+        };
+        gather.visit(root, 0);
+        Ok((!gather.refused).then_some(gather.text))
+    }
+}
+
+impl Gather<'_> {
+    fn full(&self) -> bool {
+        self.budget.spent() || self.nodes >= MAX_NODES || self.chars >= RAW_CHARS
+    }
+
+    fn visit(&mut self, parent: &IUIAutomationElement, depth: usize) {
+        let mut next = unsafe {
+            self.walker
+                .GetFirstChildElementBuildCache(parent, &self.request)
+        }
+        .ok();
+        while let Some(element) = next {
+            if self.full() || self.refused {
+                return;
+            }
+            self.nodes += 1;
+            self.take(&element, depth);
+            next = unsafe {
+                self.walker
+                    .GetNextSiblingElementBuildCache(&element, &self.request)
+            }
+            .ok();
+        }
+    }
+
+    fn take(&mut self, element: &IUIAutomationElement, depth: usize) {
+        unsafe {
+            if element
+                .CachedIsPassword()
+                .is_ok_and(|password| password.as_bool())
+            {
+                self.refused = true;
+                return;
+            }
+            if element
+                .CachedIsOffscreen()
+                .is_ok_and(|hidden| hidden.as_bool())
+            {
+                return;
+            }
+            if element.CachedControlType() == Ok(UIA_TextControlTypeId) {
+                let name = element.CachedName().map(|name| name.to_string());
+                if let Ok(name) = name {
+                    self.chars += name.chars().count();
+                    self.text.push_str(&name);
+                    self.text.push('\n');
+                }
+            } else if depth + 1 < MAX_DEPTH {
+                self.visit(element, depth + 1);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_is_read_after_the_dwell_again_after_a_minute_and_sooner_after_a_failure() {
+        let start = Instant::now();
+        let mut watch = Watch::default();
+        assert!(!watch.due(1, "Mail", start));
+        assert!(!watch.due(1, "Mail", start + DWELL - Duration::from_millis(1)));
+        assert!(watch.due(1, "Mail", start + DWELL));
+        watch.rest(start + DWELL, false);
+        assert!(!watch.due(1, "Mail", start + DWELL + RETRY - Duration::from_millis(1)));
+        assert!(watch.due(1, "Mail", start + DWELL + RETRY));
+        watch.rest(start + DWELL + RETRY, true);
+        assert!(!watch.due(
+            1,
+            "Mail",
+            start + DWELL + RETRY + REFRESH - Duration::from_millis(1)
+        ));
+        assert!(watch.due(1, "Mail", start + DWELL + RETRY + REFRESH));
+        assert!(!watch.due(1, "Mail 2", start + DWELL + RETRY + REFRESH));
+        assert!(!watch.due(2, "Mail 2", start + DWELL + RETRY + REFRESH));
+    }
+}

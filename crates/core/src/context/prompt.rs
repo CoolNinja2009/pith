@@ -1,4 +1,5 @@
 use super::budget::{estimate_tokens, room};
+use crate::recent::{RECALL_TOKENS, Recalled};
 use crate::style::{Primer, STYLE_TOKENS, spaces_words};
 use crate::text::suffix::fit;
 use crate::{
@@ -32,19 +33,38 @@ fn cues<'a>(field: &'a FieldSnapshot, config: &Config, used_tokens: usize) -> Ve
     field.nearby.fit(allowed)
 }
 
-fn examples(primer: &Primer, config: &Config, used_tokens: usize) -> String {
-    let allowed = room(config, used_tokens).min(STYLE_TOKENS);
-    primer.fit(allowed).join("\n")
+fn block<'a>(
+    config: &Config,
+    used_tokens: usize,
+    cap: usize,
+    fit: impl FnOnce(usize) -> Vec<&'a str>,
+) -> String {
+    fit(room(config, used_tokens).min(cap)).join(
+        "
+",
+    )
 }
 
-pub fn build(field: &FieldSnapshot, config: &Config, primer: &Primer) -> CompletionRequest {
+pub fn build(
+    field: &FieldSnapshot,
+    config: &Config,
+    primer: &Primer,
+    recalled: &Recalled,
+) -> CompletionRequest {
     let context = tail_chars(&field.before, config.context_chars);
     let (head, partial) = split_partial(context);
     let title = field.window_title.trim();
     let used_tokens = estimate_tokens(title) + estimate_tokens(head);
     let preface = preface(title, cues(field, config, used_tokens));
     let used_tokens = estimate_tokens(&preface) + estimate_tokens(head);
-    let lead = [examples(primer, config, used_tokens), preface]
+    let examples = block(config, used_tokens, STYLE_TOKENS, |tokens| {
+        primer.fit(tokens)
+    });
+    let used_tokens = used_tokens + estimate_tokens(&examples);
+    let recollections = block(config, used_tokens, RECALL_TOKENS, |tokens| {
+        recalled.fit(tokens)
+    });
+    let lead = [examples, preface, recollections]
         .into_iter()
         .filter(|block| !block.is_empty())
         .collect::<Vec<_>>()
@@ -147,7 +167,12 @@ mod tests {
                 before: before.into(),
                 ..Default::default()
             };
-            let request = build(&field, &Config::default(), &Primer::default());
+            let request = build(
+                &field,
+                &Config::default(),
+                &Primer::default(),
+                &Recalled::default(),
+            );
             assert_eq!(
                 (request.prompt.as_str(), request.forced_prefix.as_str()),
                 (prompt, forced_prefix),
