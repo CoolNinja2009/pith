@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 
 use pith_core::{
     AFTER_CHARS, Config, FieldParts, FieldSnapshot, NearbyCache, SelectOutcome, Surrounding,
-    is_private_title, is_redacted, place,
+    is_private_title, is_redacted, only_closers_after, place,
 };
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{
@@ -18,8 +18,8 @@ use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, GetForegroun
 use windows::core::{Interface, Result};
 
 use crate::field::caret::{
-    caret_range, caret_rect, collapse_selection, composing, font, has_selection, runtime_id,
-    select_before_caret, text_around,
+    after_color, caret_range, caret_rect, collapse_selection, composing, font, has_selection,
+    runtime_id, select_before_caret, text_around,
 };
 use crate::field::language::input_language;
 use crate::field::nearby;
@@ -272,6 +272,10 @@ fn read(
             )?;
             Some(Surrounding { before, after })
         };
+        let ahead = surrounding
+            .as_ref()
+            .filter(|text| only_closers_after(&text.after))
+            .and_then(|_| after_color(&caret));
         let title = window_title(root);
         let private_window = config.uses_memory()
             && automation
@@ -307,6 +311,7 @@ fn read(
                 language: input_language(root),
                 placement: place(caret_rect(&caret, foreground), element_rect, &work_areas()),
                 style,
+                after_color: ahead,
                 nearby: cues,
             },
         )))
