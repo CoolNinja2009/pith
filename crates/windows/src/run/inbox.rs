@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::SystemTime;
 
@@ -5,7 +6,7 @@ use pith_core::{
     CheckOrigin, Completion, Event, FieldSnapshot, Glimpse, Model, SelectOutcome, Spelling,
     TrayCommand, log,
 };
-use pith_infer::{Stage, UpdateCheck, check_for_update};
+use pith_infer::{Stage, UpdateCheck, Updater, check_for_update};
 use windows::Win32::Foundation::HWND;
 
 use super::App;
@@ -90,30 +91,47 @@ impl App {
         self.presenter.set_update(Update::Checking);
         self.refresh();
         let inbox = self.inbox.clone();
-        std::thread::spawn(move || inbox.post(Inbound::Update(check_for_update(), origin)));
+        let updater = self.updater.clone();
+        let install = self.prefs.saved().check_updates;
+        std::thread::spawn(move || inbox.post(Inbound::Update(check(updater, install), origin)));
     }
 
-    pub(super) fn weekly_update_check(&mut self) {
-        if self.prefs.saved().check_updates && self.updates.due(SystemTime::now()) {
+    pub(super) fn scheduled_update_check(&mut self) {
+        if self.presenter.update().can_act()
+            && !self.presenter.update().is_staged()
+            && self
+                .updates
+                .due(self.prefs.saved().check_updates, SystemTime::now())
+        {
             self.updates.begin();
-            self.start_update_check(CheckOrigin::Weekly);
+            self.start_update_check(CheckOrigin::Scheduled);
         }
     }
 
     fn update_done(&mut self, result: UpdateCheck, origin: CheckOrigin) {
         log(&format!("update check: {result:?}"));
-        let announce = self
-            .updates
-            .finished(SystemTime::now(), result.outcome(), origin);
-        if let UpdateCheck::Available(release) = &result
-            && announce
-            && origin == CheckOrigin::Weekly
-            && self.prefs.saved().check_updates
-        {
-            self.presenter.notify(&format!(
-                "Pith {} is available. The release page is in the tray menu.",
-                release.version
-            ));
+        let announce = self.updates.finished(
+            self.prefs.saved().check_updates,
+            SystemTime::now(),
+            result.outcome(),
+            origin,
+        );
+        let announced =
+            announce && origin == CheckOrigin::Scheduled && self.prefs.saved().check_updates;
+        match &result {
+            UpdateCheck::Available(release) if announced => {
+                self.presenter.notify(&format!(
+                    "Pith {} is available. The release page is in the tray menu.",
+                    release.version
+                ));
+            }
+            UpdateCheck::Staged(release) if announced => {
+                self.presenter.notify(&format!(
+                    "Pith {} is ready. Choose Update ready in the tray menu to restart Pith.",
+                    release.version
+                ));
+            }
+            _ => {}
         }
         self.presenter.set_update(Update::Done(result));
         self.refresh();
@@ -168,5 +186,12 @@ impl App {
         if arrived {
             self.presenter.announce_model_ready();
         }
+    }
+}
+
+fn check(updater: Option<Arc<dyn Updater>>, install: bool) -> UpdateCheck {
+    match updater {
+        Some(updater) => updater.check(install),
+        None => check_for_update(),
     }
 }

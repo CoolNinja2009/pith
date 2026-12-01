@@ -95,22 +95,28 @@ impl App {
         self.sync();
     }
 
-    pub(super) fn weekly_update_check(&mut self) {
+    pub(super) fn scheduled_update_check(&mut self) {
         self.timers.start_update_check(UPDATE_POLL);
-        if self.prefs.saved().check_updates && self.updates.due(SystemTime::now()) {
+        if self
+            .updates
+            .due(self.prefs.saved().check_updates, SystemTime::now())
+        {
             self.updates.begin();
             let inbox = self.inbox.clone();
             std::thread::spawn(move || {
-                inbox.post(Inbound::Update(check_for_update(), CheckOrigin::Weekly))
+                inbox.post(Inbound::Update(check_for_update(), CheckOrigin::Scheduled))
             });
         }
     }
 
     pub(super) fn update_done(&mut self, result: UpdateCheck, origin: CheckOrigin) {
         log(&format!("update check: {result:?}"));
-        let announce = self
-            .updates
-            .finished(SystemTime::now(), result.outcome(), origin);
+        let announce = self.updates.finished(
+            self.prefs.saved().check_updates,
+            SystemTime::now(),
+            result.outcome(),
+            origin,
+        );
         if let UpdateCheck::Available(release) = result
             && announce
             && self.prefs.saved().check_updates
