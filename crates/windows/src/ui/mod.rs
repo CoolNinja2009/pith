@@ -2,6 +2,7 @@ mod backdrop;
 pub mod brand;
 mod buffer;
 mod canvas;
+mod choice;
 mod chrome;
 mod control;
 mod dialog;
@@ -21,7 +22,7 @@ mod window;
 
 #[cfg(test)]
 pub use backdrop::while_painting;
-pub use backdrop::{begin_paint, brush_reply, erase, erase_as_parent_says};
+pub use backdrop::{begin_paint, brush_reply, erase, erase_as_parent_says, painting};
 #[cfg(test)]
 pub use buffer::Buffer;
 pub use canvas::{Align, Canvas, Text, measure, paint, release_resources};

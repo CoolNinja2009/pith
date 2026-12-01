@@ -9,7 +9,7 @@ use windows::Win32::Devices::Display::{
     DISPLAYCONFIG_PATH_INFO, DisplayConfigGetDeviceInfo, DisplayConfigSetDeviceInfo,
     GetDisplayConfigBufferSizes, QDC_ONLY_ACTIVE_PATHS, QueryDisplayConfig,
 };
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT};
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint,
 };
@@ -21,16 +21,16 @@ use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP,
     KEYEVENTF_UNICODE, MOUSE_EVENT_FLAGS, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
-    MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput, VIRTUAL_KEY,
+    MOUSEEVENTF_WHEEL, MOUSEINPUT, SendInput, VIRTUAL_KEY, VK_DOWN, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, FindWindowW, GWL_STYLE, GetClassNameW, GetDlgCtrlID, GetWindowLongW,
-    HWND_TOPMOST, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
-    SetCursorPos, SetWindowPos, ShowWindow,
+    EnumChildWindows, FindWindowW, GetClassNameW, GetDlgCtrlID, HWND_TOPMOST, PostMessageW,
+    SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SetCursorPos, SetWindowPos, ShowWindow, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEWHEEL,
 };
 use windows::core::{BOOL, w};
 
-use crate::common::window_rect;
+use crate::common::{announced_role, window_rect};
 use crate::report::Row;
 use crate::sampler::Sampler;
 
@@ -58,9 +58,8 @@ const PAGES: [(&str, i32); 4] = [
 ];
 const CONFIG: &str = "model = \"small\"\nlong_memory = true\ncheck_updates = false\n";
 const BUTTON_CLASS: &str = "Button";
-const BS_KIND_MASK: u32 = 0xF;
-const BS_CHECKBOX: u32 = 2;
-const BS_AUTORADIOBUTTON: u32 = 9;
+const CHECK_ROLE: i32 = 50002;
+const RADIO_ROLE: i32 = 50013;
 const ALL_PAGES: [(&str, i32); 8] = [
     ("Home", NAV_FIRST_ID),
     ("General", NAV_FIRST_ID + 1),
@@ -171,13 +170,12 @@ struct Control {
     hwnd: HWND,
     id: i32,
     class: String,
-    style: u32,
 }
 
 impl Control {
     fn is_toggle(&self) -> bool {
         self.class == BUTTON_CLASS
-            && matches!(self.style & BS_KIND_MASK, BS_CHECKBOX | BS_AUTORADIOBUTTON)
+            && matches!(announced_role(self.hwnd), Some(CHECK_ROLE | RADIO_ROLE))
     }
 }
 
@@ -189,7 +187,6 @@ unsafe extern "system" fn collect(child: HWND, found: LPARAM) -> BOOL {
         hwnd: child,
         id: unsafe { GetDlgCtrlID(child) },
         class: String::from_utf16_lossy(&name[..length]),
-        style: unsafe { GetWindowLongW(child, GWL_STYLE) } as u32,
     });
     BOOL(1)
 }
@@ -745,6 +742,279 @@ fn sweep(session: &Session, notepad: HWND) -> Vec<Row> {
     rows
 }
 
+const FLOOD_GAP: Duration = Duration::from_millis(6);
+const FLOOD_POSTS: usize = 400;
+const FLOOD_DELTA: i32 = 40;
+const FLOOD_RUN: usize = 60;
+const PRESSES: usize = 12;
+const PRESS_HOLD: Duration = Duration::from_millis(120);
+const RESIZE_STEPS: i32 = 40;
+const MK_LBUTTON_FLAG: usize = 1;
+
+fn post(hwnd: HWND, message: u32, wparam: usize, lparam: isize) {
+    unsafe {
+        let _ = PostMessageW(Some(hwnd), message, WPARAM(wparam), LPARAM(lparam));
+    }
+}
+
+fn pause_precisely(span: Duration) {
+    let until = Instant::now() + span;
+    while Instant::now() < until {
+        std::hint::spin_loop();
+    }
+}
+
+fn wheel_wparam(direction: i32) -> usize {
+    let delta = (direction * FLOOD_DELTA) as i16 as u16 as usize;
+    delta << 16
+}
+
+fn flood_direction(post_number: usize) -> i32 {
+    if (post_number / FLOOD_RUN).is_multiple_of(2) {
+        -1
+    } else {
+        1
+    }
+}
+
+fn wheel_flood(target: HWND) {
+    for post_number in 0..FLOOD_POSTS {
+        let direction = flood_direction(post_number);
+        post(target, WM_MOUSEWHEEL, wheel_wparam(direction), 0);
+        pause_precisely(FLOOD_GAP);
+    }
+}
+
+fn watching(session: &Session, name: &str, control: HWND, body: impl FnOnce()) -> Row {
+    session.say(name);
+    let only = Arc::new(AtomicIsize::new(control.0 as isize));
+    let sampler = Sampler::start(only, session.page, 0);
+    std::thread::sleep(SETTLE);
+    body();
+    std::thread::sleep(SETTLE);
+    Row {
+        pass: "live".to_string(),
+        name: name.to_string(),
+        report: sampler.finish(),
+    }
+}
+
+fn nav_control(session: &Session, id: i32) -> Option<HWND> {
+    controls(session.window)
+        .into_iter()
+        .find(|control| control.id == id)
+        .map(|control| control.hwnd)
+}
+
+fn first_toggle(session: &Session) -> Option<HWND> {
+    controls(session.window)
+        .into_iter()
+        .find(|control| control.id >= PAGE_FIRST_ID && control.is_toggle())
+        .map(|control| control.hwnd)
+}
+
+fn raw_floods(session: &Session) -> Vec<Row> {
+    let mut rows = Vec::new();
+    let sidebar = nav_control(session, ALL_PAGES[1].1);
+    for (page, id) in ALL_PAGES {
+        session.go(id);
+        let roles: Vec<String> = controls(session.window)
+            .into_iter()
+            .filter(|control| control.id >= PAGE_FIRST_ID && control.class == BUTTON_CLASS)
+            .map(|control| {
+                let dialog_code = unsafe {
+                    windows::Win32::UI::WindowsAndMessaging::SendMessageW(
+                        control.hwnd,
+                        windows::Win32::UI::WindowsAndMessaging::WM_GETDLGCODE,
+                        None,
+                        None,
+                    )
+                }
+                .0;
+                format!(
+                    "{}={:?}/{dialog_code:#x}",
+                    control.id,
+                    announced_role(control.hwnd)
+                )
+            })
+            .collect();
+        println!("LIVE roles on {page}: {}", roles.join(" "));
+        if let Some(nav) = sidebar {
+            rows.push(watching(
+                session,
+                &format!("raw-flood-window-{page}-sidebar-item"),
+                nav,
+                || wheel_flood(session.window),
+            ));
+        }
+        if let Some(toggle) = first_toggle(session) {
+            rows.push(watching(
+                session,
+                &format!("raw-flood-window-{page}-first-toggle"),
+                toggle,
+                || wheel_flood(session.window),
+            ));
+        }
+    }
+    session.go(ALL_PAGES[3].1);
+    if let Some(nav) = sidebar {
+        rows.push(watching(
+            session,
+            "raw-flood-over-sidebar-items",
+            nav,
+            || {
+                let items: Vec<HWND> = (0..8)
+                    .filter_map(|index| nav_control(session, NAV_FIRST_ID + index))
+                    .collect();
+                if items.is_empty() {
+                    return;
+                }
+                for post_number in 0..FLOOD_POSTS {
+                    let direction = flood_direction(post_number);
+                    post(
+                        items[post_number % items.len()],
+                        WM_MOUSEWHEEL,
+                        wheel_wparam(direction),
+                        0,
+                    );
+                    pause_precisely(FLOOD_GAP);
+                }
+            },
+        ));
+    }
+    rows
+}
+
+fn raw_presses(session: &Session) -> Vec<Row> {
+    let mut rows = Vec::new();
+    for (page, id) in [ALL_PAGES[0], ALL_PAGES[1]] {
+        session.go(id);
+        if let Some(toggle) = first_toggle(session) {
+            rows.push(watching(
+                session,
+                &format!("raw-press-release-{page}-toggle"),
+                toggle,
+                || {
+                    for _ in 0..PRESSES {
+                        post(toggle, WM_LBUTTONDOWN, MK_LBUTTON_FLAG, 0x0005_0005);
+                        std::thread::sleep(PRESS_HOLD);
+                        post(toggle, WM_LBUTTONUP, 0, 0x0005_0005);
+                        std::thread::sleep(Duration::from_millis(300));
+                    }
+                },
+            ));
+        }
+    }
+    rows
+}
+
+fn raw_resize(session: &Session) -> Vec<Row> {
+    session.go(ALL_PAGES[0].1);
+    let mut rows = Vec::new();
+    if let Some(nav) = nav_control(session, ALL_PAGES[0].1) {
+        rows.push(watching(session, "raw-resize-sidebar-item", nav, || {
+            let area = window_rect(session.window);
+            let (width, height) = (area.right - area.left, area.bottom - area.top);
+            for step in (0..RESIZE_STEPS).chain((0..RESIZE_STEPS).rev()) {
+                unsafe {
+                    let _ = SetWindowPos(
+                        session.window,
+                        None,
+                        0,
+                        0,
+                        width + step * 4,
+                        height + step * 2,
+                        SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                }
+                std::thread::sleep(Duration::from_millis(16));
+            }
+        }));
+    }
+    rows
+}
+
+fn tap(key: VIRTUAL_KEY) {
+    let input = |flags| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: key,
+                wScan: 0,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    send(&[input(KEYBD_EVENT_FLAGS(0)), input(KEYEVENTF_KEYUP)]);
+}
+
+fn raw_sidebar(session: &Session) -> Vec<Row> {
+    session.go(ALL_PAGES[0].1);
+    let items: Vec<HWND> = (0..8)
+        .filter_map(|index| nav_control(session, NAV_FIRST_ID + index))
+        .collect();
+    let mut rows = Vec::new();
+    rows.push(session.watch("raw-sidebar-mouse-down-hold-up", |_| {
+        for _ in 0..3 {
+            for item in &items {
+                let (x, y) = center(window_rect(*item));
+                move_to(x, y);
+                std::thread::sleep(Duration::from_millis(100));
+                press();
+                std::thread::sleep(Duration::from_millis(150));
+                release();
+                std::thread::sleep(Duration::from_millis(300));
+            }
+        }
+        park();
+    }));
+    for (name, index) in [("Home", 0usize), ("General", 1), ("Apps", 3)] {
+        let Some(item) = items.get(index).copied() else {
+            continue;
+        };
+        rows.push(watching(
+            session,
+            &format!("raw-sidebar-click-{name}-item"),
+            item,
+            || {
+                for _ in 0..8 {
+                    let (x, y) = center(window_rect(item));
+                    move_to(x, y);
+                    std::thread::sleep(Duration::from_millis(120));
+                    press();
+                    std::thread::sleep(Duration::from_millis(180));
+                    release();
+                    std::thread::sleep(Duration::from_millis(350));
+                }
+                park();
+            },
+        ));
+    }
+    rows.push(session.watch("raw-sidebar-arrow-keys", |_| {
+        if let Some(first) = items.first() {
+            click_at(center(window_rect(*first)));
+            park();
+        }
+        for key in [VK_DOWN, VK_UP] {
+            for _ in 0..items.len() {
+                tap(key);
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        }
+    }));
+    rows
+}
+
+fn raw(session: &Session) -> Vec<Row> {
+    let mut rows = raw_sidebar(session);
+    rows.extend(raw_floods(session));
+    rows.extend(raw_presses(session));
+    rows.extend(raw_resize(session));
+    rows
+}
+
 struct Recording {
     ffmpeg: Child,
 }
@@ -830,6 +1100,9 @@ pub fn run(exe: &Path, page: u32, out: &str) -> Vec<Row> {
     on_top(notepad_window);
     place(notepad_window, width / 2 + 300, 120);
     let mut rows = Vec::new();
+    if crate::wanted("--scenario", "raw") {
+        rows.extend(raw(&session));
+    }
     if crate::wanted("--scenario", "sweep") {
         rows.extend(sweep(&session, notepad_window));
     }

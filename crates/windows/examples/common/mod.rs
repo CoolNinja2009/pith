@@ -141,3 +141,22 @@ pub fn screenshot(region: RECT, path: &Path) {
     }
     let _ = std::fs::write(path, png(width as u32, height as u32, &pixels));
 }
+
+pub fn announced_role(hwnd: HWND) -> Option<i32> {
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Accessibility::{
+        HUIANODE, UIA_ControlTypePropertyId, UiaGetPropertyValue, UiaNodeFromHandle, UiaNodeRelease,
+    };
+
+    let mut node = HUIANODE::default();
+    let mut value = VARIANT::default();
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        UiaNodeFromHandle(hwnd, &mut node).ok()?;
+        let read = UiaGetPropertyValue(node, UIA_ControlTypePropertyId.0, &mut value);
+        let _ = UiaNodeRelease(node);
+        read.ok()?;
+    }
+    i32::try_from(&value).ok()
+}
