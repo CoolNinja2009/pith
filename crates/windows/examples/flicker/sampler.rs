@@ -1,7 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::ffi::c_void;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use windows::Win32::Foundation::{HWND, POINT, RECT};
@@ -20,6 +20,7 @@ const JUMP: f32 = 0.25;
 const COLLAPSE: f32 = 0.4;
 const WINDOW: usize = 3;
 const KEPT_FLASHES: usize = 3;
+const THIRD: f32 = 0.3;
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 
@@ -43,6 +44,7 @@ pub enum Rule {
     Jump,
     Solid,
     Collapse,
+    Bare,
 }
 
 #[derive(Default)]
@@ -50,6 +52,8 @@ pub struct Report {
     pub captures: usize,
     pub distinct: usize,
     pub flashes: usize,
+    pub white_frames: usize,
+    pub bare_frames: usize,
     pub worst_white: f32,
     pub worst_score: f32,
     pub worst_index: usize,
@@ -143,13 +147,23 @@ fn client_on_screen(hwnd: HWND) -> Option<(i32, i32, i32, i32)> {
     (width > 0 && height > 0).then_some((origin.x, origin.y, width, height))
 }
 
-fn measure(pixels: &[u8], size: (i32, i32), page: u32) -> Stats {
+fn masked(mask: Option<RECT>, column: usize, row: usize) -> bool {
+    mask.is_some_and(|area| {
+        (area.left..area.right).contains(&(column as i32))
+            && (area.top..area.bottom).contains(&(row as i32))
+    })
+}
+
+fn measure(pixels: &[u8], size: (i32, i32), page: u32, mask: Option<RECT>) -> Stats {
     let (width, height) = (size.0 as usize, size.1 as usize);
     let (mut white, mut on_page, mut total) = (0usize, 0usize, 0usize);
     let mut colors: HashMap<u32, usize> = HashMap::new();
     let mut hash = FNV_OFFSET;
     for row in (0..height).step_by(STRIDE) {
         for column in (0..width).step_by(STRIDE) {
+            if masked(mask, column, row) {
+                continue;
+            }
             let at = (row * width + column) * 4;
             let [blue, green, red, _] =
                 [pixels[at], pixels[at + 1], pixels[at + 2], pixels[at + 3]];
@@ -182,8 +196,13 @@ fn judge(before: Option<&Stats>, now: &Stats, after: Option<&Stats>) -> (f32, Op
         .map(|stats| stats.page)
         .reduce(f32::min)
         .map_or(0.0, |floor| floor - now.page);
+    let bare = neighbours()
+        .map(|stats| stats.page)
+        .reduce(f32::max)
+        .map_or(0.0, |ceiling| now.page - ceiling);
     let candidates = [
         (now.white, BLANK, Rule::White),
+        (bare, JUMP, Rule::Bare),
         (jump, JUMP, Rule::Jump),
         (now.solid, BLANK, Rule::Solid),
         (collapse, COLLAPSE, Rule::Collapse),
@@ -227,13 +246,25 @@ fn settle(
         report.worst = Some((copy(now), earlier));
     }
     report.flashes += usize::from(rule.is_some());
-    let wanted = if rule.is_some() { KEPT_FLASHES } else { 0 };
+    let mostly_white = now.stats.white >= THIRD;
+    report.white_frames += usize::from(mostly_white);
+    report.bare_frames += usize::from(rule == Some(Rule::Bare));
+    let wanted = if rule.is_some() || mostly_white {
+        KEPT_FLASHES
+    } else {
+        0
+    };
     if index < record || report.flagged.len() < wanted {
         report.flagged.push((index, copy(now)));
     }
 }
 
-fn run(target: &AtomicIsize, stop: &AtomicBool, (page, record): (u32, usize)) -> Report {
+type Mask = Arc<Mutex<Option<RECT>>>;
+
+fn run(
+    (target, stop, mask): (&AtomicIsize, &AtomicBool, &Mask),
+    (page, record): (u32, usize),
+) -> Report {
     let mut report = Report::default();
     let mut window: VecDeque<Frame> = VecDeque::new();
     let mut grab: Option<Grab> = None;
@@ -252,7 +283,13 @@ fn run(target: &AtomicIsize, stop: &AtomicBool, (page, record): (u32, usize)) ->
         }
         let pixels = grab.as_ref().unwrap().read((left, top));
         report.captures += 1;
-        let stats = measure(&pixels, (width, height), page);
+        let hole = (*mask.lock().unwrap()).map(|area| RECT {
+            left: area.left - left,
+            top: area.top - top,
+            right: area.right - left,
+            bottom: area.bottom - top,
+        });
+        let stats = measure(&pixels, (width, height), page, hole);
         if window
             .back()
             .is_some_and(|last| last.stats.hash == stats.hash)
@@ -282,6 +319,7 @@ fn run(target: &AtomicIsize, stop: &AtomicBool, (page, record): (u32, usize)) ->
 
 pub struct Sampler {
     stop: Arc<AtomicBool>,
+    mask: Mask,
     handle: JoinHandle<Report>,
 }
 
@@ -289,8 +327,14 @@ impl Sampler {
     pub fn start(target: Arc<AtomicIsize>, page: u32, record: usize) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
-        let handle = std::thread::spawn(move || run(&target, &flag, (page, record)));
-        Self { stop, handle }
+        let mask = Mask::default();
+        let hidden = mask.clone();
+        let handle = std::thread::spawn(move || run((&target, &flag, &hidden), (page, record)));
+        Self { stop, mask, handle }
+    }
+
+    pub fn ignore(&self, area: Option<RECT>) {
+        *self.mask.lock().unwrap() = area;
     }
 
     pub fn finish(self) -> Report {

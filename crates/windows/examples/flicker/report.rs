@@ -16,6 +16,7 @@ fn rule_name(rule: Option<Rule>) -> &'static str {
         Some(Rule::Jump) => "white jump",
         Some(Rule::Solid) => "solid colour",
         Some(Rule::Collapse) => "page colour gone",
+        Some(Rule::Bare) => "ui gone, page colour only",
         None => "none",
     }
 }
@@ -42,12 +43,14 @@ fn save_frames(row: &Row, directory: &str) {
 fn line(row: &Row) -> String {
     let report = &row.report;
     format!(
-        "| {} | {} | {} | {} | {} | {:.1}% | {:.1}% ({}) | {} |",
+        "| {} | {} | {} | {} | {} | {} | {} | {:.1}% | {:.1}% ({}) | {} |",
         row.pass,
         row.name,
         report.captures,
         report.distinct,
         report.flashes,
+        report.white_frames,
+        report.bare_frames,
         report.worst_white * 100.0,
         report.worst_score * 100.0,
         rule_name(report.worst_rule),
@@ -57,7 +60,9 @@ fn line(row: &Row) -> String {
 
 pub fn publish(rows: &[Row], directory: &str) -> usize {
     let mut table = String::from(
-        "| pass | scenario | captures | distinct frames | flashes | worst white | worst score | worst frame |\n|---|---|---|---|---|---|---|---|\n",
+        "| pass | scenario | captures | distinct frames | flashes | frames over 30% white | frames with the UI gone | worst white | worst score | worst frame |
+|---|---|---|---|---|---|---|---|---|---|
+",
     );
     for row in rows {
         save_frames(row, directory);
