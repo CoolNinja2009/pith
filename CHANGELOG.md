@@ -4,6 +4,8 @@ All notable changes to Pith are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-04
+
 ### Added
 
 - Settings, Model is now a list of ready-made models: SmolLM2 360M, Qwen3 0.6B and Qwen3 1.7B as before, plus Qwen3.5 0.8B and 2B, LFM2.5 350M and 1.2B, and Granite 4.0 350M. Each row shows the name, who made it, a line on what it suits, the download size and the memory it needs, and whether it is in use, downloaded (Use, Delete) or not downloaded yet (Download and use). The model recommended for your PC is still marked and is still picked from the same three as before. Downloads use the same resumable, checksum-checked download as the first run, and the progress or the error shows in the row of the model you picked. You cannot delete the model in use. A model that was only partly downloaded (for example after you picked another model while it downloaded) shows Delete as well, which removes the part that was saved. Delete model and data still removes every model and every half-finished download. Liquid AI's LFM models use the LFM Open License.
@@ -14,6 +16,8 @@ All notable changes to Pith are listed here. The format follows [Keep a Changelo
 
 ### Changed
 
+- Settings has one orange accent (the logo's orange) for switches, sliders, the sidebar tick and focus rings, tinted hover and selected fills, rounder evenly sized controls, and a card around the ghost-text sample. Hover, switch and selection changes fade over 120 to 160 ms; motion is off when Windows animations are off and in high contrast.
+- Arrow keys choose a radio they move onto, and Tab stops once per group of choices.
 - Picking another model while one is still downloading stops that download. The part that was saved is kept, so picking the model again carries on from there. Downloading in the background carries on when you change pages or close Settings.
 - When only the text of a row changes, such as the download progress, the Settings window repaints just that row instead of the whole page.
 
@@ -28,6 +32,9 @@ All notable changes to Pith are listed here. The format follows [Keep a Changelo
 - Delete model and data now stops a model download that is still running before it deletes the files. Before, the half-finished file could still be open and was left behind.
 - The Settings window no longer shows its switches, sidebar items and choices in the plain Windows style for a moment when you click, scroll or resize. Those controls were drawn by Windows itself on every press, focus change and state change, outside Pith's own drawing. They are now drawn only by Pith. Screen readers still hear them as check boxes and radio buttons with their state, and the arrow keys still move inside a group of choices.
 - Scrolling a page now only moves its controls. It used to also set the text of every moved control again.
+- The Settings window no longer shows half-drawn frames. When you opened a page, its text could appear a frame before its buttons, and a sidebar item could go blank for a frame while its colour changed. The window now draws every control in the same pass as the page, so each frame it shows is complete.
+- A sidebar item you click goes straight to its selected colour. It used to darken on press, lighten on release, then fade in again.
+- When Settings moves focus by itself, for example after a button goes away, it can no longer open another page.
 
 ## [0.3.2] - 2026-12-01
 
@@ -186,7 +193,8 @@ First release. Windows first, with an experimental Linux build.
 - Every release has `pith.exe`, a portable zip, the Linux tarball and a `SHA256SUMS` file, each with a GitHub build attestation. See [docs/verify.md](docs/verify.md).
 - `pith.exe` is not code-signed yet.
 
-[Unreleased]: https://github.com/kunalgoesbyken/pith/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/kunalgoesbyken/pith/compare/v0.3.3...HEAD
+[0.3.3]: https://github.com/kunalgoesbyken/pith/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/kunalgoesbyken/pith/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/kunalgoesbyken/pith/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/kunalgoesbyken/pith/compare/v0.2.0...v0.3.0
