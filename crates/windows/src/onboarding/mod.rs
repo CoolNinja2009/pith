@@ -66,22 +66,28 @@ impl Onboarding {
         keymap: &Keymap,
     ) -> windows::core::Result<Self> {
         let controls = window::create(reach.promise(), keymap)?;
-        if visible {
-            unsafe {
-                let _ = ShowWindow(controls.window, SW_SHOWNORMAL);
-            }
-        }
         let onboarding = Self {
             controls,
             marker,
             visible,
         };
         onboarding.render(false);
+        if visible {
+            onboarding.show();
+        }
         Ok(onboarding)
     }
 
     pub fn controls(&self) -> Controls {
         self.controls
+    }
+
+    #[doc(hidden)]
+    pub fn show(&self) {
+        unsafe {
+            let _ = ShowWindow(self.controls.window, SW_SHOWNORMAL);
+        }
+        window::paint_now(self.controls.window);
     }
 
     #[doc(hidden)]
@@ -203,8 +209,12 @@ mod tests {
     use crate::ui::{self, Scale, Theme, force_dark_theme, key_hints};
     use pith_core::{Config, Transfer};
     use windows::Win32::Foundation::RECT;
-    use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, WM_DPICHANGED, WM_SETTINGCHANGE};
-    use windows::core::w;
+    use windows::Win32::Graphics::Gdi::GetUpdateRect;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumChildWindows, GetClientRect, GetWindowRect, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
+        SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow, WM_DPICHANGED, WM_SETTINGCHANGE,
+    };
+    use windows::core::{BOOL, w};
 
     fn marker(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!("pith-onboarding-{name}-{}", std::process::id()))
@@ -291,6 +301,73 @@ mod tests {
             }
         }
         force_dark_theme(None);
+    }
+
+    fn pending_area(window: HWND) -> i64 {
+        fn area(hwnd: HWND) -> i64 {
+            let mut wanted = RECT::default();
+            let pending = unsafe { GetUpdateRect(hwnd, Some(&mut wanted), false) }.as_bool();
+            if pending {
+                i64::from(ui::width(wanted)) * i64::from(ui::height(wanted))
+            } else {
+                0
+            }
+        }
+        unsafe extern "system" fn add(child: HWND, total: LPARAM) -> BOOL {
+            unsafe { *(total.0 as *mut i64) += area(child) };
+            BOOL(1)
+        }
+        let mut total = area(window);
+        unsafe {
+            let _ = EnumChildWindows(
+                Some(window),
+                Some(add),
+                LPARAM(&mut total as *mut i64 as isize),
+            );
+        }
+        total
+    }
+
+    fn progress(done: u64) -> Event {
+        Event::Progress(Transfer::new(done, 397_000_000))
+    }
+
+    #[test]
+    fn a_progress_tick_repaints_the_status_and_the_bar_and_nothing_else() {
+        let _ui = ui::one_window_at_a_time();
+        let mut window = Onboarding::create(
+            marker("tick"),
+            false,
+            &Reach::ThisPc,
+            &Config::default().keymap(),
+        )
+        .unwrap();
+        let controls = window.controls();
+        unsafe {
+            let _ = SetWindowPos(
+                controls.window,
+                None,
+                -32000,
+                -32000,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+            let _ = ShowWindow(controls.window, SW_SHOWNOACTIVATE);
+        }
+        let settle = || window::paint_now(controls.window);
+        window.event(progress(10_000_000));
+        settle();
+        assert_eq!(pending_area(controls.window), 0);
+        window.event(progress(20_000_000));
+        let wanted = pending_area(controls.window);
+        let mut client = RECT::default();
+        unsafe {
+            let _ = GetClientRect(controls.window, &mut client);
+        }
+        let whole = i64::from(ui::width(client)) * i64::from(ui::height(client));
+        assert!(wanted > 0);
+        assert!(wanted * 4 < whole, "{wanted} of {whole}");
     }
 
     const SCREEN_HEIGHT: i32 = 768;

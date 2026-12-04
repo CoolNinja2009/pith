@@ -1,4 +1,5 @@
-use super::model::{Model, read};
+use super::layout::Grip;
+use super::model::{Effect, Model, read};
 use super::*;
 use crate::control::messages::{WM_CLICKED, WM_RECORDED};
 use crate::ui::{self, Theme, force_dark_theme};
@@ -21,7 +22,7 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::Win32::UI::Controls::{BST_CHECKED, WM_MOUSELEAVE};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    EnableWindow, ReleaseCapture, SetFocus, VK_F9, VK_SPACE,
+    EnableWindow, GetCapture, GetFocus, ReleaseCapture, SetFocus, VK_F9, VK_SPACE,
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -1573,4 +1574,837 @@ fn every_check_and_radio_on_every_page_is_announced_with_its_control_type() {
         }
     }
     assert!(wrong.is_empty(), "not announced: {wrong:?}");
+}
+
+fn models_overview(downloaded: &[ModelPreset], stage: ModelStage) -> Overview {
+    Overview {
+        models: ModelsView {
+            downloaded: downloaded.to_vec(),
+            partial: Vec::new(),
+            stage,
+        },
+        ..Overview::default()
+    }
+}
+
+fn list_rows(layout: &layout::Layout) -> Vec<&layout::PlacedRow> {
+    layout
+        .blocks
+        .iter()
+        .filter_map(|block| match block {
+            layout::Block::List(rows) => Some(rows),
+            _ => None,
+        })
+        .flatten()
+        .collect()
+}
+
+fn control_names(layout: &layout::Layout) -> Vec<String> {
+    layout
+        .controls
+        .iter()
+        .map(|placed| placed.item.name.clone())
+        .collect()
+}
+
+fn row_of<'a>(layout: &'a layout::Layout, title: &str) -> &'a layout::PlacedRow {
+    list_rows(layout)
+        .into_iter()
+        .find(|row| row.title.as_ref().is_some_and(|(_, text)| text == title))
+        .unwrap_or_else(|| panic!("no row titled {title}"))
+}
+
+const CATALOG_DOWNLOADED: [ModelPreset; 3] = [
+    ModelPreset::Small,
+    ModelPreset::Standard,
+    ModelPreset::Granite4,
+];
+
+#[test]
+fn the_model_page_has_a_row_per_catalog_entry_with_the_buttons_its_state_allows() {
+    let _ui = ui::one_window_at_a_time();
+    let overview = models_overview(&CATALOG_DOWNLOADED, ModelStage::Ready);
+    let layout = built(Page::Model, &Config::default(), &overview);
+    let names = control_names(&layout);
+    let has = |name: &str| names.iter().any(|known| known == name);
+    for preset in ModelPreset::ALL {
+        let label = preset.label();
+        let row = row_of(&layout, label);
+        let caption = &row.caption.as_ref().unwrap().1;
+        let entry = preset.entry();
+        assert!(caption.contains(entry.maker), "{label}: {caption}");
+        assert!(caption.contains(entry.about), "{label}: {caption}");
+        assert!(caption.contains("MB download"), "{label}: {caption}");
+        assert!(caption.contains("of memory"), "{label}: {caption}");
+        let in_use = preset == ModelPreset::Standard;
+        let downloaded = CATALOG_DOWNLOADED.contains(&preset);
+        assert_eq!(
+            row.status.as_ref().map(|(_, text)| text.as_str()),
+            in_use.then_some("\u{2713} In use"),
+            "{label}"
+        );
+        assert_eq!(has(&format!("Use: {label} model")), downloaded && !in_use);
+        assert_eq!(
+            has(&format!("Delete: {label} model")),
+            downloaded && !in_use
+        );
+        assert_eq!(
+            has(&format!("Download and use: {label} model")),
+            !downloaded
+        );
+    }
+    let recommended = list_rows(&layout)
+        .into_iter()
+        .filter(|row| {
+            row.caption
+                .as_ref()
+                .is_some_and(|(_, text, _)| text.ends_with("Recommended for this PC."))
+        })
+        .count();
+    assert_eq!(recommended, 1);
+}
+
+#[test]
+fn the_model_page_shows_a_download_a_load_and_a_failure_inside_the_selected_row() {
+    let _ui = ui::one_window_at_a_time();
+    let config = Config {
+        model: Some(ModelPreset::Lfm25Large),
+        ..Config::default()
+    };
+    let transfer = Transfer::new(100_000_000, 730_894_528);
+    let rows = [
+        (
+            ModelStage::Downloading(transfer),
+            "Downloading: 100 of 731 MB",
+        ),
+        (ModelStage::Loading, "Getting the model ready."),
+        (ModelStage::Failed("No internet.".into()), "No internet."),
+    ];
+    for (stage, caption) in rows {
+        let layout = built(Page::Model, &config, &models_overview(&[], stage.clone()));
+        let titles: Vec<&str> = list_rows(&layout)
+            .iter()
+            .filter_map(|row| row.title.as_ref().map(|(_, text)| text.as_str()))
+            .collect();
+        assert!(
+            ModelPreset::ALL
+                .iter()
+                .all(|preset| titles.contains(&preset.label())),
+            "{stage:?}"
+        );
+        assert!(
+            !titles
+                .iter()
+                .any(|title| title.contains("Downloading") || title.contains("Loading")),
+            "{stage:?}"
+        );
+        let selected = row_of(&layout, "LFM2.5 1.2B");
+        assert!(
+            selected.caption.as_ref().unwrap().1.starts_with(caption),
+            "{stage:?}"
+        );
+        let failed = matches!(stage, ModelStage::Failed(_));
+        assert_eq!(
+            selected.status.as_ref().map(|(_, text)| text.as_str()),
+            (!failed).then_some("Selected")
+        );
+        assert_eq!(
+            control_names(&layout).contains(&"Retry".to_string()),
+            failed
+        );
+    }
+    let ready = built(
+        Page::Model,
+        &config,
+        &models_overview(&[], ModelStage::Ready),
+    );
+    let selected = row_of(&ready, "LFM2.5 1.2B");
+    assert_eq!(selected.status.as_ref().unwrap().1, "\u{2713} In use");
+    assert!(
+        selected
+            .caption
+            .as_ref()
+            .unwrap()
+            .1
+            .starts_with("Liquid AI.")
+    );
+}
+
+#[test]
+fn the_picker_gives_way_to_the_external_row_for_a_server_or_a_file() {
+    let _ui = ui::one_window_at_a_time();
+    let remote = Config {
+        remote_url: Some("https://api.example.com/v1".into()),
+        model: Some(ModelPreset::Granite4),
+        ..Config::default()
+    };
+    let overview = models_overview(&CATALOG_DOWNLOADED, ModelStage::Ready);
+    let layout = built(Page::Model, &remote, &overview);
+    let titles: Vec<String> = list_rows(&layout)
+        .iter()
+        .filter_map(|row| row.title.as_ref().map(|(_, text)| text.clone()))
+        .collect();
+    for preset in ModelPreset::ALL {
+        assert!(!titles.iter().any(|title| title == preset.label()));
+    }
+    assert!(control_names(&layout).contains(&"Open settings file".to_string()));
+}
+
+#[test]
+fn use_delete_and_download_send_the_events_the_app_acts_on() {
+    let _ui = ui::one_window_at_a_time();
+    let overview = models_overview(&CATALOG_DOWNLOADED, ModelStage::Ready);
+    let window =
+        SettingsWindow::open(&Config::default(), ModelPreset::Standard, &overview).unwrap();
+    window.show_page(Page::Model);
+    take_events();
+    click(&window, "Delete: SmolLM2 360M model");
+    assert_eq!(take_events(), [UiEvent::DeleteModel(ModelPreset::Small)]);
+    click(&window, "Use: SmolLM2 360M model");
+    assert_eq!(
+        take_events(),
+        [UiEvent::Apply(Setting::Model(ModelPreset::Small))]
+    );
+    assert!(!has_control("Use: SmolLM2 360M model"));
+    click(&window, "Download and use: Qwen3 1.7B model");
+    assert_eq!(
+        take_events(),
+        [UiEvent::Apply(Setting::Model(ModelPreset::Large))]
+    );
+}
+
+fn downloading(done: u64) -> Overview {
+    let transfer = Transfer::new(done, 397_000_000);
+    models_overview(&[], ModelStage::Downloading(transfer))
+}
+
+#[test]
+fn a_progress_tick_or_a_new_stage_changes_only_the_selected_row_and_a_new_button_the_page() {
+    let _ui = ui::one_window_at_a_time();
+    let config = Config::default();
+    let at = |overview: &Overview| built(Page::Model, &config, overview);
+    let first = at(&downloading(10_000_000));
+    let rows = list_rows(&first);
+    let selected = rows
+        .iter()
+        .position(|row| row.status.is_some())
+        .expect("a selected row");
+    let (top, bottom) = (rows[selected].divider.top, rows[selected + 1].divider.top);
+    let within_row = |area: Option<RECT>| {
+        let area = area.expect("a row sized area");
+        assert!(area.top >= top - 4 && area.bottom <= bottom + 4, "{area:?}");
+    };
+    let second = at(&downloading(20_000_000));
+    assert_ne!(first, second);
+    assert_eq!(first.controls, second.controls);
+    within_row(first.repaint_area(&second));
+    let ready = at(&models_overview(&[], ModelStage::Ready));
+    within_row(first.repaint_area(&ready));
+    within_row(ready.repaint_area(&first));
+    let loading = at(&models_overview(&[], ModelStage::Loading));
+    within_row(first.repaint_area(&loading));
+    let failed = at(&models_overview(&[], ModelStage::Failed("x".into())));
+    within_row(first.repaint_area(&failed));
+    let deleted = at(&models_overview(&[ModelPreset::Small], ModelStage::Ready));
+    let kept = at(&models_overview(&[], ModelStage::Ready));
+    let small = row_of(&kept, ModelPreset::Small.label());
+    let area = deleted.repaint_area(&kept).expect("the Small row");
+    assert!(area.top >= small.divider.top - 4, "{area:?}");
+    assert!(area.bottom <= small.divider.top + 100, "{area:?}");
+    assert_eq!(first.repaint_area(&first), None);
+}
+
+#[test]
+fn a_progress_tick_on_the_open_window_touches_no_control_and_asks_for_one_row_only() {
+    let _ui = ui::one_window_at_a_time();
+    let touches = Touches::default();
+    let config = Config::default();
+    let window =
+        SettingsWindow::open(&config, ModelPreset::Standard, &downloading(10_000_000)).unwrap();
+    window.show_page(Page::Model);
+    show_parked(&window);
+    watch_every_control(&window, &touches);
+    window.refresh(&config, &downloading(20_000_000));
+    assert_eq!(touches.total(), 0);
+    let mut wanted = RECT::default();
+    assert!(unsafe { GetUpdateRect(window.hwnd, Some(&mut wanted), false) }.as_bool());
+    let mut client = RECT::default();
+    unsafe {
+        let _ = GetClientRect(window.hwnd, &mut client);
+    }
+    assert!(
+        wanted.bottom - wanted.top < (client.bottom - client.top) / 4,
+        "{wanted:?}"
+    );
+    assert!(
+        wanted.right - wanted.left < client.right - client.left,
+        "{wanted:?}"
+    );
+}
+
+fn scrolling_model(dpi: u32) -> Model {
+    let scale = ui::Scale(dpi);
+    let viewport = (scale.px(880), scale.px(600));
+    let mut model = Model::new(
+        (&Config::default(), ModelPreset::Standard),
+        &Overview::default(),
+        (Theme::detect(), scale),
+        viewport,
+    );
+    model.room = scale.px(900);
+    model
+}
+
+fn thumb_centre(model: &Model) -> windows::Win32::Foundation::POINT {
+    let thumb = model.bar().unwrap().thumb(model.scroll);
+    windows::Win32::Foundation::POINT {
+        x: thumb.left + 1,
+        y: (thumb.top + thumb.bottom) / 2,
+    }
+}
+
+fn moved_by(at: windows::Win32::Foundation::POINT, dy: i32) -> windows::Win32::Foundation::POINT {
+    windows::Win32::Foundation::POINT {
+        x: at.x,
+        y: at.y + dy,
+    }
+}
+
+#[test]
+fn dragging_the_thumb_follows_the_pointer_and_stays_inside_the_content() {
+    for dpi in [96, 144, 192] {
+        let mut model = scrolling_model(dpi);
+        let start = thumb_centre(&model);
+        assert_eq!(model.pressed(start), Effect::Grabbed);
+        assert!(model.grip.is_held());
+        let mut last = model.scroll;
+        for step in 1..=10 {
+            let travel = model.scale.px(20) * step;
+            assert_eq!(
+                model.pointer_moved(moved_by(start, travel)),
+                Effect::Scrolled,
+                "{dpi} dpi, step {step}"
+            );
+            assert!(model.scroll > last, "{dpi} dpi, step {step}");
+            last = model.scroll;
+        }
+        model.pointer_moved(moved_by(start, 100_000));
+        assert_eq!(model.scroll, model.room, "{dpi} dpi: bottom edge");
+        model.pointer_moved(moved_by(start, -100_000));
+        assert_eq!(model.scroll, 0, "{dpi} dpi: top edge");
+        assert_eq!(model.pointer_moved(moved_by(start, -100_000)), Effect::Idle);
+        assert!(model.released(Some(start)));
+        assert!(!model.grip.is_held());
+    }
+}
+
+#[test]
+fn the_thumb_stays_under_the_pointer_where_it_was_grabbed() {
+    let mut model = scrolling_model(96);
+    model.scroll = model.room / 3;
+    let thumb = model.bar().unwrap().thumb(model.scroll);
+    let grab = windows::Win32::Foundation::POINT {
+        x: thumb.left + 1,
+        y: thumb.top + 10,
+    };
+    let before = model.scroll;
+    model.pressed(grab);
+    model.pointer_moved(grab);
+    assert_eq!(model.scroll, before);
+    model.pointer_moved(moved_by(grab, 60));
+    let after = model.bar().unwrap().thumb(model.scroll);
+    assert!((after.top + 10 - (grab.y + 60)).abs() <= 2, "{after:?}");
+}
+
+#[test]
+fn the_thumb_goes_rest_hot_rest_and_a_held_thumb_ignores_leaving() {
+    let mut model = scrolling_model(96);
+    let on = thumb_centre(&model);
+    let off = windows::Win32::Foundation::POINT { x: 100, y: on.y };
+    assert_eq!(model.grip, Grip::Rest);
+    assert_eq!(model.pointer_moved(on), Effect::Restyled);
+    assert_eq!(model.grip, Grip::Hot);
+    assert_eq!(model.pointer_moved(on), Effect::Idle);
+    assert_eq!(model.pointer_moved(off), Effect::Restyled);
+    assert_eq!(model.grip, Grip::Rest);
+    assert_eq!(model.pointer_moved(off), Effect::Idle);
+    model.pointer_moved(on);
+    assert_eq!(model.pointer_left(), Effect::Restyled);
+    assert_eq!(model.grip, Grip::Rest);
+    model.pressed(on);
+    assert_eq!(model.pointer_left(), Effect::Idle);
+    assert!(model.grip.is_held());
+    assert!(model.released(None));
+    assert_eq!(model.grip, Grip::Rest);
+    assert!(!model.released(None));
+}
+
+#[test]
+fn letting_go_over_the_thumb_leaves_it_hot() {
+    let mut model = scrolling_model(96);
+    let on = thumb_centre(&model);
+    model.pressed(on);
+    assert!(model.released(Some(on)));
+    assert_eq!(model.grip, Grip::Hot);
+}
+
+#[test]
+fn clicking_the_track_pages_up_and_down_and_stops_at_the_ends() {
+    let mut model = scrolling_model(96);
+    let bar = model.bar().unwrap();
+    let x = bar.thumb(0).left + 1;
+    let below = windows::Win32::Foundation::POINT {
+        x,
+        y: model.viewport.1 - 1,
+    };
+    let above = windows::Win32::Foundation::POINT { x, y: 0 };
+    assert_eq!(model.pressed(above), Effect::Idle);
+    assert_eq!(model.scroll, 0);
+    assert_eq!(model.pressed(below), Effect::Scrolled);
+    assert_eq!(model.scroll, bar.page());
+    assert!(!model.grip.is_held());
+    for _ in 0..10 {
+        model.pressed(below);
+    }
+    assert_eq!(model.scroll, model.room);
+    assert_eq!(model.pressed(below), Effect::Idle);
+    assert_eq!(model.pressed(above), Effect::Scrolled);
+    assert_eq!(model.scroll, model.room - bar.page());
+}
+
+#[test]
+fn a_page_that_fits_has_no_thumb_to_hover_press_or_drag() {
+    let mut model = scrolling_model(96);
+    model.room = 0;
+    let at = windows::Win32::Foundation::POINT {
+        x: model.viewport.0 - 6,
+        y: 30,
+    };
+    assert!(model.bar().is_none());
+    assert_eq!(model.pointer_moved(at), Effect::Idle);
+    assert_eq!(model.pressed(at), Effect::Idle);
+    assert_eq!(model.grip, Grip::Rest);
+}
+
+#[test]
+fn a_page_that_stops_scrolling_mid_drag_lets_go_of_the_thumb() {
+    let mut model = scrolling_model(96);
+    let on = thumb_centre(&model);
+    model.pressed(on);
+    model.room = 0;
+    assert_eq!(model.pointer_moved(on), Effect::Restyled);
+    assert_eq!(model.grip, Grip::Rest);
+}
+
+#[test]
+fn a_dpi_change_rescales_the_hit_area_and_the_offsets() {
+    let mut model = scrolling_model(96);
+    let before = model.bar().unwrap();
+    model.scale = ui::Scale(192);
+    model.viewport = (model.scale.px(880), model.scale.px(600));
+    model.room = model.scale.px(900);
+    let after = model.bar().unwrap();
+    assert_eq!(after.page(), before.page() * 2);
+    let old_thumb_spot = thumb_centre(&scrolling_model(96));
+    assert_eq!(model.pressed(old_thumb_spot), Effect::Idle);
+    let new_spot = thumb_centre(&model);
+    assert_eq!(model.pressed(new_spot), Effect::Grabbed);
+    model.pointer_moved(moved_by(new_spot, model.viewport.1 / 2));
+    assert!(model.scroll > 0 && model.scroll < model.room);
+}
+
+#[test]
+fn dragging_the_scrollbar_of_a_real_window_scrolls_and_lets_go_on_release_or_lost_capture() {
+    let _ui = ui::one_window_at_a_time();
+    let window = open(&Config::default());
+    window.show_page(Page::Model);
+    assert!(read(|model| model.room).unwrap() > 0);
+    take_events();
+    let at = |point: windows::Win32::Foundation::POINT| {
+        ((point.y as isize) << 16) | (point.x as isize & 0xFFFF)
+    };
+    let start = read(thumb_centre).unwrap();
+    send(
+        window.hwnd,
+        WM_LBUTTONDOWN,
+        MK_LBUTTON.0 as usize,
+        at(start),
+    );
+    assert_eq!(unsafe { GetCapture() }, window.hwnd);
+    assert!(read(|model| model.grip.is_held()).unwrap());
+    let mut offsets = Vec::new();
+    for step in 1..=5 {
+        let point = moved_by(start, step * 40);
+        send(window.hwnd, WM_MOUSEMOVE, MK_LBUTTON.0 as usize, at(point));
+        offsets.push(read(|model| model.scroll).unwrap());
+    }
+    assert!(
+        offsets.windows(2).all(|pair| pair[0] < pair[1]),
+        "{offsets:?}"
+    );
+    let moved_controls = read(|model| model.layout.controls.len()).unwrap();
+    assert!(moved_controls > 0);
+    send(window.hwnd, WM_LBUTTONUP, 0, at(moved_by(start, 200)));
+    assert_ne!(unsafe { GetCapture() }, window.hwnd);
+    assert!(!read(|model| model.grip.is_held()).unwrap());
+    let held_at = read(thumb_centre).unwrap();
+    send(
+        window.hwnd,
+        WM_LBUTTONDOWN,
+        MK_LBUTTON.0 as usize,
+        at(held_at),
+    );
+    assert!(read(|model| model.grip.is_held()).unwrap());
+    send(window.hwnd, WM_CAPTURECHANGED, 0, 0);
+    assert!(!read(|model| model.grip.is_held()).unwrap());
+    assert_ne!(unsafe { GetCapture() }, window.hwnd);
+    assert_eq!(take_events(), []);
+}
+
+#[test]
+fn leaving_the_model_page_or_closing_settings_does_not_touch_a_running_download() {
+    let _ui = ui::one_window_at_a_time();
+    let window = SettingsWindow::open(
+        &Config::default(),
+        ModelPreset::Standard,
+        &downloading(10_000_000),
+    )
+    .unwrap();
+    window.show_page(Page::Model);
+    take_events();
+    for page in [
+        Page::Home,
+        Page::General,
+        Page::Model,
+        Page::Memory,
+        Page::Model,
+    ] {
+        window.show_page(page);
+    }
+    assert_eq!(take_events(), []);
+    send(window.hwnd, WM_CLOSE, 0, 0);
+    assert_eq!(take_events(), [UiEvent::Closed]);
+}
+
+#[test]
+fn pressing_the_thumb_and_not_moving_changes_nothing_at_any_offset_and_dpi() {
+    for dpi in [96, 144, 192] {
+        let model = scrolling_model(dpi);
+        let edges = [0, 1, 2, model.room - 2, model.room - 1, model.room];
+        for scroll in (0..=model.room).step_by(17).chain(edges) {
+            let mut model = scrolling_model(dpi);
+            model.scroll = scroll;
+            let thumb = model.bar().unwrap().thumb(scroll);
+            for offset in [
+                0,
+                1,
+                (thumb.bottom - thumb.top) / 2,
+                thumb.bottom - thumb.top - 1,
+            ] {
+                let grab = windows::Win32::Foundation::POINT {
+                    x: thumb.left + 1,
+                    y: thumb.top + offset,
+                };
+                model.scroll = scroll;
+                assert_eq!(model.pressed(grab), Effect::Grabbed, "{dpi} dpi, {scroll}");
+                assert_eq!(
+                    model.pointer_moved(grab),
+                    Effect::Idle,
+                    "{dpi} dpi, {scroll}"
+                );
+                assert_eq!(model.scroll, scroll, "{dpi} dpi, {scroll}, grab {offset}");
+                model.released(None);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_wheel_scroll_moves_the_thumb_from_under_a_still_pointer_and_hover_is_checked_again() {
+    let mut model = scrolling_model(96);
+    let on = thumb_centre(&model);
+    assert_eq!(model.pointer_moved(on), Effect::Restyled);
+    assert_eq!(model.grip, Grip::Hot);
+    assert_eq!(model.hover_at(on), Effect::Idle);
+    model.scroll_by(model.room / 2);
+    assert_eq!(model.hover_at(on), Effect::Restyled);
+    assert_eq!(model.grip, Grip::Rest);
+    let moved_under = thumb_centre(&model);
+    assert_eq!(model.hover_at(moved_under), Effect::Restyled);
+    assert_eq!(model.grip, Grip::Hot);
+    model.scroll_by(-model.room);
+    assert_eq!(model.hover_at(moved_under), Effect::Restyled);
+    assert_eq!(model.grip, Grip::Rest);
+}
+
+#[test]
+fn checking_hover_again_never_lets_go_of_a_held_thumb() {
+    let mut model = scrolling_model(96);
+    let on = thumb_centre(&model);
+    model.pressed(on);
+    model.scroll_by(40);
+    let elsewhere = windows::Win32::Foundation::POINT { x: 5, y: 5 };
+    assert_eq!(model.hover_at(elsewhere), Effect::Idle);
+    assert!(model.grip.is_held());
+}
+
+fn with_partial(mut overview: Overview, partial: &[ModelPreset]) -> Overview {
+    overview.models.partial = partial.to_vec();
+    overview
+}
+
+#[test]
+fn a_model_that_was_only_partly_downloaded_can_be_resumed_or_deleted() {
+    let _ui = ui::one_window_at_a_time();
+    let partial = [
+        ModelPreset::Large,
+        ModelPreset::Lfm25Small,
+        ModelPreset::Standard,
+        ModelPreset::Granite4,
+    ];
+    let overview = with_partial(
+        models_overview(&[ModelPreset::Lfm25Small], ModelStage::Ready),
+        &partial,
+    );
+    let layout = built(Page::Model, &Config::default(), &overview);
+    let names = control_names(&layout);
+    let has = |name: &str| names.iter().any(|known| known == name);
+    let caption = |preset: ModelPreset| row_of(&layout, preset.label()).caption.clone().unwrap().1;
+    assert!(has("Download and use: Qwen3 1.7B model"));
+    assert!(has("Delete: Qwen3 1.7B model"));
+    assert!(caption(ModelPreset::Large).contains("Part of it is already downloaded."));
+    assert!(has("Download and use: Granite 4.0 350M model"));
+    assert!(has("Delete: Granite 4.0 350M model"));
+    assert!(has("Use: LFM2.5 350M model"));
+    assert!(has("Delete: LFM2.5 350M model"));
+    assert!(!has("Download and use: LFM2.5 350M model"));
+    assert!(!caption(ModelPreset::Lfm25Small).contains("Part of it"));
+    assert!(!has("Delete: Qwen3 0.6B model"));
+    assert!(!has("Use: Qwen3 0.6B model"));
+    assert!(!has("Download and use: Qwen3 0.6B model"));
+    assert!(!caption(ModelPreset::Standard).contains("Part of it"));
+    assert!(has("Download and use: SmolLM2 360M model"));
+    assert!(!has("Delete: SmolLM2 360M model"));
+    assert!(!caption(ModelPreset::Small).contains("Part of it"));
+}
+
+#[test]
+fn the_model_being_downloaded_has_no_delete_even_though_its_part_is_on_disk() {
+    let _ui = ui::one_window_at_a_time();
+    let transfer = Transfer::new(10_000_000, 397_000_000);
+    let overview = with_partial(
+        models_overview(&[], ModelStage::Downloading(transfer)),
+        &[ModelPreset::Standard],
+    );
+    let layout = built(Page::Model, &Config::default(), &overview);
+    let names = control_names(&layout);
+    assert!(!names.iter().any(|name| name.contains("Qwen3 0.6B model")));
+}
+
+#[test]
+fn deleting_a_partly_downloaded_model_sends_the_event_the_app_acts_on() {
+    let _ui = ui::one_window_at_a_time();
+    let overview = with_partial(
+        models_overview(&[], ModelStage::Ready),
+        &[ModelPreset::Large],
+    );
+    let window =
+        SettingsWindow::open(&Config::default(), ModelPreset::Standard, &overview).unwrap();
+    window.show_page(Page::Model);
+    take_events();
+    click(&window, "Delete: Qwen3 1.7B model");
+    assert_eq!(take_events(), [UiEvent::DeleteModel(ModelPreset::Large)]);
+}
+
+#[test]
+fn a_wheel_scroll_over_a_real_window_drops_a_stale_hot_thumb() {
+    let _ui = ui::one_window_at_a_time();
+    let window = open(&Config::default());
+    window.show_page(Page::Model);
+    let on = read(thumb_centre).unwrap();
+    let at = |point: windows::Win32::Foundation::POINT| {
+        ((point.y as isize) << 16) | (point.x as isize & 0xFFFF)
+    };
+    send(window.hwnd, WM_MOUSEMOVE, 0, at(on));
+    assert_eq!(read(|model| model.grip), Some(Grip::Hot));
+    send(
+        window.hwnd,
+        WM_MOUSEWHEEL,
+        (-120i32 as u16 as usize) << 16,
+        0,
+    );
+    assert_ne!(read(|model| model.scroll), Some(0));
+    assert_eq!(read(|model| model.grip), Some(Grip::Rest));
+}
+
+fn state_grid() -> Vec<(&'static str, Config, Overview)> {
+    let chosen = |preset: ModelPreset| Config {
+        model: Some(preset),
+        ..Config::default()
+    };
+    let transfer = Transfer::new(120_000_000, 397_000_000);
+    let on_disk = [ModelPreset::Small, ModelPreset::Lfm25Small];
+    let partial = |mut overview: Overview, parts: &[ModelPreset]| {
+        overview.models.partial = parts.to_vec();
+        overview
+    };
+    vec![
+        (
+            "ready",
+            Config::default(),
+            models_overview(&on_disk, ModelStage::Ready),
+        ),
+        (
+            "nothing downloaded",
+            Config::default(),
+            models_overview(&[], ModelStage::Ready),
+        ),
+        (
+            "loading",
+            Config::default(),
+            models_overview(&on_disk, ModelStage::Loading),
+        ),
+        (
+            "downloading",
+            chosen(ModelPreset::Large),
+            models_overview(&on_disk, ModelStage::Downloading(transfer)),
+        ),
+        (
+            "failed",
+            chosen(ModelPreset::Large),
+            models_overview(&on_disk, ModelStage::Failed("Offline.".into())),
+        ),
+        (
+            "use another",
+            chosen(ModelPreset::Small),
+            models_overview(&on_disk, ModelStage::Ready),
+        ),
+        (
+            "loading another",
+            chosen(ModelPreset::Lfm25Small),
+            models_overview(&on_disk, ModelStage::Loading),
+        ),
+        (
+            "parts",
+            Config::default(),
+            partial(
+                models_overview(&on_disk, ModelStage::Ready),
+                &[ModelPreset::Large, ModelPreset::Granite4],
+            ),
+        ),
+        (
+            "recommended row downloading",
+            chosen(ModelPreset::Standard),
+            partial(
+                models_overview(&[], ModelStage::Downloading(transfer)),
+                &[ModelPreset::Large],
+            ),
+        ),
+    ]
+}
+
+fn row_tops(layout: &layout::Layout) -> Vec<i32> {
+    list_rows(layout)
+        .iter()
+        .map(|row| row.divider.top)
+        .collect()
+}
+
+#[test]
+fn a_model_action_never_moves_a_row_or_renumbers_the_controls_after_it() {
+    let _ui = ui::one_window_at_a_time();
+    for scale in [96, 144, 192] {
+        let mut layouts = Vec::new();
+        for (name, config, overview) in state_grid() {
+            let mut model = Model::new(
+                (&config, ModelPreset::Standard),
+                &overview,
+                (Theme::detect(), ui::Scale(scale)),
+                layout::DEFAULT_CLIENT,
+            );
+            model.page = Page::Model;
+            layouts.push((name, layout::build(&model)));
+        }
+        let (first_name, first) = &layouts[0];
+        for (name, layout) in &layouts[1..] {
+            assert_eq!(
+                row_tops(layout),
+                row_tops(first),
+                "{name} against {first_name} at {scale} dpi"
+            );
+            assert_eq!(
+                layout.content_height, first.content_height,
+                "{name} against {first_name} at {scale} dpi"
+            );
+            for later in ["1 min", "Never", "Pause on battery saver", "Auto", "4"] {
+                assert_eq!(
+                    id_in(layout, later),
+                    id_in(first, later),
+                    "{later} in {name} at {scale} dpi"
+                );
+            }
+        }
+    }
+}
+
+fn id_in(layout: &layout::Layout, name: &str) -> Option<i32> {
+    layout
+        .controls
+        .iter()
+        .find(|placed| placed.item.name == name)
+        .map(|placed| placed.id)
+}
+
+#[test]
+fn the_page_changing_height_under_a_held_thumb_keeps_the_offset_until_the_pointer_moves() {
+    let mut model = scrolling_model(96);
+    let start = thumb_centre(&model);
+    model.pressed(start);
+    let at = moved_by(start, 120);
+    model.pointer_moved(at);
+    let offset = model.scroll;
+    assert!(offset > 0);
+    for change in [40, 400, -200, -300] {
+        model.room += change;
+        assert_eq!(model.pointer_moved(at), Effect::Idle, "{change}");
+        assert_eq!(model.scroll, offset, "{change}");
+    }
+    model.pointer_moved(moved_by(at, 30));
+    let below = model.scroll;
+    assert!(below > offset);
+    model.pointer_moved(moved_by(at, -30));
+    assert!(model.scroll < offset);
+}
+
+#[test]
+fn a_button_that_goes_away_hands_focus_to_its_neighbour_without_moving_the_page() {
+    let _ui = ui::one_window_at_a_time();
+    let downloaded = [ModelPreset::Small, ModelPreset::Standard];
+    let overview = models_overview(&downloaded, ModelStage::Ready);
+    let config = Config::default();
+    let window = SettingsWindow::open(&config, ModelPreset::Standard, &overview).unwrap();
+    window.show_page(Page::Model);
+    show_parked(&window);
+    let last = "Download and use: Qwen3 1.7B model";
+    unsafe {
+        let _ = SetFocus(Some(control(&window, last)));
+    }
+    paint_everything(&window);
+    let scrolled = read(|model| model.scroll).unwrap();
+    assert!(scrolled > 0);
+    let chosen = Config {
+        model: Some(ModelPreset::Large),
+        ..Config::default()
+    };
+    window.refresh(
+        &chosen,
+        &models_overview(&downloaded, ModelStage::Downloading(Transfer::new(1, 2))),
+    );
+    paint_everything(&window);
+    assert!(!has_control(last));
+    assert_eq!(read(|model| model.scroll), Some(scrolled));
+    let focused = unsafe { GetFocus() };
+    assert!(!focused.is_invalid());
+    let id = unsafe { GetDlgCtrlID(focused) };
+    assert!(id >= layout::PAGE_ID, "focus went to {id}");
 }

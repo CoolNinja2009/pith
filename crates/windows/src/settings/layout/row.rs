@@ -15,6 +15,12 @@ pub struct Sample {
     pub opacity: u8,
 }
 
+#[derive(Clone, Debug)]
+pub struct Reserve {
+    pub items: Vec<Item>,
+    pub caption: String,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Row {
     pub title: String,
@@ -25,6 +31,7 @@ pub struct Row {
     pub value: Option<String>,
     pub status: Option<String>,
     pub sample: Option<Sample>,
+    pub reserve: Option<Reserve>,
 }
 
 impl Row {
@@ -56,6 +63,16 @@ impl Row {
     pub fn control(self, item: Item) -> Self {
         Self {
             items: vec![item],
+            ..self
+        }
+    }
+
+    pub fn reserving(self, items: Vec<Item>, caption: &str) -> Self {
+        Self {
+            reserve: Some(Reserve {
+                items,
+                caption: caption.to_string(),
+            }),
             ..self
         }
     }
@@ -100,6 +117,15 @@ pub struct KeyGroup {
     pub chord: String,
 }
 
+fn merged(area: Option<RECT>, next: RECT) -> RECT {
+    area.map_or(next, |area| RECT {
+        left: area.left.min(next.left),
+        top: area.top.min(next.top),
+        right: area.right.max(next.right),
+        bottom: area.bottom.max(next.bottom),
+    })
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlacedSample {
     pub card: RECT,
@@ -118,4 +144,36 @@ pub struct PlacedRow {
     pub value: Option<(RECT, String)>,
     pub status: Option<(RECT, String)>,
     pub sample: Option<PlacedSample>,
+}
+
+impl PlacedRow {
+    fn text_areas(&self) -> impl Iterator<Item = RECT> + '_ {
+        [
+            self.title.as_ref().map(|(area, _)| *area),
+            self.caption.as_ref().map(|(area, ..)| *area),
+            self.value.as_ref().map(|(area, _)| *area),
+            self.status.as_ref().map(|(area, _)| *area),
+        ]
+        .into_iter()
+        .flatten()
+    }
+
+    pub fn text_change(&self, next: &Self) -> Option<Option<RECT>> {
+        let same_frame = self.divider == next.divider
+            && self.keys == next.keys
+            && self.separators == next.separators
+            && self.sample == next.sample;
+        if !same_frame {
+            return None;
+        }
+        let area = self
+            .text_areas()
+            .chain(next.text_areas())
+            .fold(None, |area, next| Some(merged(area, next)));
+        Some((self != next).then_some(area).flatten())
+    }
+}
+
+pub fn union(area: Option<RECT>, next: RECT) -> RECT {
+    merged(area, next)
 }

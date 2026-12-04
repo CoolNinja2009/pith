@@ -1,8 +1,9 @@
 use std::collections::{HashMap, VecDeque};
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
@@ -12,12 +13,14 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, IsIconic, IsWindow, IsWindowVisible};
 
 use crate::common::bitmap_info;
+use crate::layout_check::{Mark, Recording, Segment, analyse, segments};
 
 const STRIDE: usize = 3;
 const WHITE_MIN: u8 = 250;
 const BLANK: f32 = 0.9;
 const JUMP: f32 = 0.25;
 const COLLAPSE: f32 = 0.4;
+const PRESENTED: f32 = 0.5;
 const WINDOW: usize = 3;
 const KEPT_FLASHES: usize = 3;
 const THIRD: f32 = 0.3;
@@ -25,6 +28,32 @@ const BUTTON_FACE: u32 = 0x00F0_F0F0;
 const NATIVE_SHARE: f32 = 0.02;
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+
+static CAPTURED: AtomicUsize = AtomicUsize::new(0);
+static MARKS: Mutex<Vec<Mark>> = Mutex::new(Vec::new());
+static MARKED: AtomicBool = AtomicBool::new(false);
+
+fn mark(judged: bool, press: Option<RECT>) {
+    MARKS.lock().unwrap().push(Mark {
+        index: CAPTURED.load(Ordering::Relaxed),
+        at: Instant::now(),
+        judged,
+        press,
+    });
+    MARKED.store(true, Ordering::Relaxed);
+}
+
+pub fn stable() {
+    mark(true, None);
+}
+
+pub fn stable_before_press(control: RECT) {
+    mark(false, Some(control));
+}
+
+pub fn moved_on() {
+    mark(false, None);
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Stats {
@@ -64,6 +93,11 @@ pub struct Report {
     pub worst_rule: Option<Rule>,
     pub worst: Option<(Frame, Option<Frame>)>,
     pub flagged: Vec<(usize, Frame)>,
+    pub checked: bool,
+    pub segments: Vec<Segment>,
+    pub unpresented: usize,
+    pub unpresented_frame: Option<Frame>,
+    pub presented_after: Option<Duration>,
 }
 
 struct Grab {
@@ -268,14 +302,31 @@ fn settle(
 
 type Mask = Arc<Mutex<Option<RECT>>>;
 
-fn run(
-    (target, stop, mask): (&AtomicIsize, &AtomicBool, &Mask),
-    (page, record): (u32, usize),
-) -> Report {
-    let mut report = Report::default();
+#[derive(Clone, Copy)]
+struct Options {
+    page: u32,
+    record: usize,
+    checked: bool,
+    opening: bool,
+}
+
+fn run((target, stop, mask): (&AtomicIsize, &AtomicBool, &Mask), options: Options) -> Report {
+    let Options {
+        page,
+        record,
+        checked,
+        opening,
+    } = options;
+    let mut report = Report {
+        checked,
+        ..Report::default()
+    };
+    let mut recording = Recording::default();
+    let mut previous: Vec<u8> = Vec::new();
     let mut window: VecDeque<Frame> = VecDeque::new();
     let mut grab: Option<Grab> = None;
     let mut settled = 0usize;
+    let mut first_capture: Option<Instant> = None;
     while !stop.load(Ordering::Relaxed) {
         let hwnd = HWND(target.load(Ordering::Relaxed) as _);
         let Some((left, top, width, height)) = client_on_screen(hwnd) else {
@@ -290,6 +341,22 @@ fn run(
         }
         let pixels = grab.as_ref().unwrap().read((left, top));
         report.captures += 1;
+        let started = *first_capture.get_or_insert_with(Instant::now);
+        if checked {
+            CAPTURED.store(report.captures, Ordering::Relaxed);
+            if previous != pixels {
+                let size = (width, height);
+                recording.origin = (left, top);
+                let marked = MARKED.load(Ordering::Relaxed);
+                recording.push(
+                    report.captures,
+                    analyse(&pixels, size, page),
+                    (&pixels, size),
+                    marked,
+                );
+                previous.clone_from(&pixels);
+            }
+        }
         let hole = (*mask.lock().unwrap()).map(|area| RECT {
             left: area.left - left,
             top: area.top - top,
@@ -297,6 +364,18 @@ fn run(
             bottom: area.bottom - top,
         });
         let stats = measure(&pixels, (width, height), page, hole);
+        if opening && report.presented_after.is_none() {
+            if stats.page < PRESENTED {
+                report.unpresented += 1;
+                report.unpresented_frame.get_or_insert_with(|| Frame {
+                    stats,
+                    size: (width, height),
+                    pixels: pixels.clone(),
+                });
+                continue;
+            }
+            report.presented_after = Some(started.elapsed());
+        }
         if window
             .back()
             .is_some_and(|last| last.stats.hash == stats.hash)
@@ -321,6 +400,10 @@ fn run(
     if let Some(last) = window.len().checked_sub(1) {
         settle(&mut report, (settled, record), &window, last, true);
     }
+    if checked {
+        recording.marks = std::mem::take(&mut *MARKS.lock().unwrap());
+        report.segments = segments(&recording);
+    }
     report
 }
 
@@ -332,11 +415,49 @@ pub struct Sampler {
 
 impl Sampler {
     pub fn start(target: Arc<AtomicIsize>, page: u32, record: usize) -> Self {
+        Self::begin(
+            target,
+            Options {
+                page,
+                record,
+                checked: false,
+                opening: false,
+            },
+        )
+    }
+
+    pub fn start_opening(target: Arc<AtomicIsize>, page: u32) -> Self {
+        Self::begin(
+            target,
+            Options {
+                page,
+                record: 1,
+                checked: false,
+                opening: true,
+            },
+        )
+    }
+
+    pub fn start_checked(target: Arc<AtomicIsize>, page: u32) -> Self {
+        MARKS.lock().unwrap().clear();
+        MARKED.store(false, Ordering::Relaxed);
+        Self::begin(
+            target,
+            Options {
+                page,
+                record: 0,
+                checked: true,
+                opening: false,
+            },
+        )
+    }
+
+    fn begin(target: Arc<AtomicIsize>, options: Options) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let mask = Mask::default();
         let hidden = mask.clone();
-        let handle = std::thread::spawn(move || run((&target, &flag, &hidden), (page, record)));
+        let handle = std::thread::spawn(move || run((&target, &flag, &hidden), options));
         Self { stop, mask, handle }
     }
 

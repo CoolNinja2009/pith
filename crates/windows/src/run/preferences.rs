@@ -1,6 +1,7 @@
 use std::time::SystemTime;
 
-use pith_core::{Event, PauseSpan, Preferences, Setting};
+use pith_core::{Event, Model, ModelPreset, PauseSpan, Preferences, Setting, log};
+use pith_infer::{find_local, models_dir, remove_model};
 
 use super::App;
 use crate::onboarding::Event as OnboardingEvent;
@@ -39,11 +40,36 @@ impl App {
             self.presenter.refresh_settings(&self.prefs);
             return;
         }
-        self.sync();
-        self.sync_meaning();
-        if !before.same_backend(self.prefs.saved(), self.prefs.recommended()) {
+        let backend_changed = !before.same_backend(self.prefs.saved(), self.prefs.recommended());
+        if backend_changed {
+            let was_ready = *self.presenter.standing.model() == Model::Ready;
+            self.prefs.keep_fallback(&before, was_ready);
             self.reload_model();
         }
+        self.sync();
+        self.sync_meaning();
+    }
+
+    pub(super) fn fall_back_from(&mut self, error: &str) -> bool {
+        let Some(previous) = self.prefs.fall_back() else {
+            return false;
+        };
+        let saved = self
+            .data_dir
+            .as_deref()
+            .is_some_and(|data| find_local(&models_dir(data), previous.spec()).is_some());
+        if !saved {
+            return false;
+        }
+        let failed = self.prefs.saved().preset(self.prefs.recommended());
+        self.change(Setting::Model(previous));
+        self.presenter.notify(&format!(
+            "{} could not start ({}). Pith went back to {}.",
+            failed.label(),
+            error.trim_end_matches('.'),
+            previous.label()
+        ));
+        true
     }
 
     pub(super) fn retry_model(&mut self) {
@@ -52,6 +78,29 @@ impl App {
         }
         self.presenter.onboard(OnboardingEvent::Retry);
         self.reload_model();
+    }
+
+    pub(super) fn delete_model(&mut self, preset: ModelPreset) {
+        let in_use = self
+            .prefs
+            .saved()
+            .uses_preset(self.prefs.recommended(), preset);
+        let dir = self.data_dir.as_deref().map(models_dir);
+        let Some(dir) = dir.filter(|_| !in_use) else {
+            log(&format!("model not deleted: {} is in use", preset.label()));
+            return;
+        };
+        match remove_model(&dir, preset.spec()) {
+            Ok(()) => log(&format!("deleted model {}", preset.label())),
+            Err(error) => {
+                log(&format!("model {} not deleted: {error}", preset.label()));
+                self.presenter.notify(&format!(
+                    "Pith could not delete {}: {error}",
+                    preset.label()
+                ));
+            }
+        }
+        self.presenter.refresh_settings(&self.prefs);
     }
 
     fn reload_model(&mut self) {

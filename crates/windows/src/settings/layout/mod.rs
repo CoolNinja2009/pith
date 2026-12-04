@@ -4,22 +4,24 @@ mod item;
 mod panel;
 mod row;
 mod sidebar;
+mod thumb;
 
 use windows::Win32::Foundation::RECT;
 
 use super::model::Model;
 use super::pages;
-use crate::ui::{Rgb, Scale, rect};
+use crate::ui::{Rgb, Scale};
 
 pub use builder::{SEPARATOR, Sheet, Start};
 pub use grid::{DEFAULT_CLIENT, MIN_CLIENT};
 pub use item::{Class, Face, Field, Item};
 pub use row::{PlacedRow, PlacedSample, Row, Sample, Voice};
 
-use grid::{
-    COLUMN_MAX, MIN_THUMB, PANE_BOTTOM, PANE_PAD, PANE_TOP, SIDEBAR_WIDTH, THUMB_INSET, THUMB_WIDTH,
-};
+use row::union;
+
+use grid::{COLUMN_MAX, PANE_BOTTOM, PANE_PAD, PANE_TOP, SIDEBAR_WIDTH};
 pub use panel::{strip_rects, tile_rects};
+pub use thumb::{Bar, Grip, Hit};
 
 pub const NAV_ID: i32 = 100;
 pub const FIELD_ID: i32 = 160;
@@ -60,6 +62,60 @@ pub struct Layout {
 }
 
 impl Layout {
+    fn same_frame(&self, next: &Self) -> bool {
+        self.sidebar == next.sidebar
+            && self.brand == next.brand
+            && self.wordmark == next.wordmark
+            && self.group == next.group
+            && self.group_rule == next.group_rule
+            && self.version == next.version
+            && self.content_height == next.content_height
+            && self.thumb == next.thumb
+            && self.blocks.len() == next.blocks.len()
+    }
+
+    pub fn repaint_area(&self, next: &Self) -> Option<RECT> {
+        if !self.same_frame(next) {
+            return None;
+        }
+        let mut area = None;
+        for (old, new) in self.blocks.iter().zip(&next.blocks) {
+            if old == new {
+                continue;
+            }
+            let (Block::List(old), Block::List(new)) = (old, new) else {
+                return None;
+            };
+            if old.len() != new.len() {
+                return None;
+            }
+            for (before, after) in old.iter().zip(new) {
+                if let Some(changed) = before.text_change(after)? {
+                    area = Some(union(area, changed));
+                }
+            }
+        }
+        match (area, self.control_damage(next)) {
+            (Some(text), Some(controls)) => Some(union(Some(text), controls)),
+            (text, controls) => text.or(controls),
+        }
+    }
+
+    fn control_damage(&self, next: &Self) -> Option<RECT> {
+        let gone = self
+            .controls
+            .iter()
+            .filter(|placed| next.control(placed.id) != Some(*placed))
+            .map(|placed| placed.bounds);
+        let arrived = next
+            .controls
+            .iter()
+            .filter(|placed| self.control(placed.id) != Some(*placed))
+            .map(|placed| placed.bounds);
+        gone.chain(arrived)
+            .fold(None, |area, bounds| Some(union(area, bounds)))
+    }
+
     pub fn control(&self, id: i32) -> Option<&Placed> {
         self.controls.iter().find(|placed| placed.id == id)
     }
@@ -70,24 +126,6 @@ fn pane_size(scale: Scale, client_width: i32) -> (i32, i32) {
     let width = client_width.max(scale.px(MIN_CLIENT.0));
     let span = (width - left - scale.px(PANE_PAD)).clamp(0, scale.px(COLUMN_MAX));
     (left, span)
-}
-
-fn scroll_thumb(
-    scale: Scale,
-    viewport: (i32, i32),
-    content_height: i32,
-    scroll: i32,
-) -> Option<RECT> {
-    let room = content_height - viewport.1;
-    if room <= 0 {
-        return None;
-    }
-    let inset = scale.px(THUMB_INSET);
-    let track = viewport.1 - 2 * inset;
-    let length = (track * viewport.1 / content_height).max(scale.px(MIN_THUMB));
-    let top = inset + (track - length) * scroll / room;
-    let left = viewport.0 - inset - scale.px(THUMB_WIDTH);
-    Some(rect(left, top, scale.px(THUMB_WIDTH), length))
 }
 
 pub fn build(model: &Model) -> Layout {
@@ -119,6 +157,6 @@ pub fn build(model: &Model) -> Layout {
         blocks: built.blocks,
         controls,
         content_height,
-        thumb: scroll_thumb(scale, viewport, content_height, model.scroll),
+        thumb: Bar::new(scale, viewport, content_height).map(|bar| bar.thumb(model.scroll)),
     }
 }

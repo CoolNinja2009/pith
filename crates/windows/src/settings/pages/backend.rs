@@ -1,38 +1,116 @@
 use pith_core::{
-    Backend, Config, IDLE_UNLOAD_CHOICES, ModelPreset, Reach, Setting, thread_choices,
+    Backend, Config, IDLE_UNLOAD_CHOICES, Model as Stage, ModelPreset, RETRY_LABEL, Reach, Setting,
+    Transfer, TrayCommand, thread_choices,
 };
 
 use super::super::UiEvent;
 use super::super::action::Action;
-use super::super::layout::{Item, Row, Sheet};
+use super::super::layout::{Item, Row, Sheet, Voice};
 use super::super::model::Model;
 use super::{choice, switch};
 use crate::text::format::number;
 use crate::ui::Tone;
 
 const BYTES_PER_MB: u64 = 1_000_000;
+const SELECTED: &str = "Selected";
+const LOADING: &str = "Getting the model ready.";
+const DOWNLOADING: &str = "Downloading:";
 const IN_USE: &str = "\u{2713} In use";
-const RECOMMENDED: &str = ". Recommended for this PC.";
+const RECOMMENDED: &str = " Recommended for this PC.";
+const PARTLY: &str = " Part of it is already downloaded.";
+
+fn megabytes(bytes: u64) -> u64 {
+    (bytes + BYTES_PER_MB / 2) / BYTES_PER_MB
+}
+
+fn caption(preset: ModelPreset, recommended: bool, partly: bool) -> String {
+    let entry = preset.entry();
+    let mut text = format!(
+        "{}. {} {} MB download, about {} MB of memory.",
+        entry.maker,
+        entry.about,
+        number(megabytes(entry.spec.bytes)),
+        number(entry.loaded_mib)
+    );
+    if partly {
+        text.push_str(PARTLY);
+    }
+    if recommended {
+        text.push_str(RECOMMENDED);
+    }
+    text
+}
+
+fn button(label: &str, preset: ModelPreset, action: Action) -> Item {
+    let name = format!("{label}: {} model", preset.label());
+    Item::button(label, Tone::Standard, action).named(&name)
+}
+
+enum RowState {
+    InUse,
+    Loading,
+    Downloading(Transfer),
+    Failed(String),
+    Saved,
+    Partial,
+    Absent,
+}
+
+fn row_state(model: &Model, preset: ModelPreset) -> RowState {
+    let models = &model.overview.models;
+    if model.config.uses_preset(model.recommended, preset) {
+        return match &models.stage {
+            Stage::Ready => RowState::InUse,
+            Stage::Loading => RowState::Loading,
+            Stage::Downloading(transfer) => RowState::Downloading(*transfer),
+            Stage::Failed(error) => RowState::Failed(error.clone()),
+        };
+    }
+    if models.downloaded.contains(&preset) {
+        RowState::Saved
+    } else if models.partial.contains(&preset) {
+        RowState::Partial
+    } else {
+        RowState::Absent
+    }
+}
 
 fn preset_row(model: &Model, preset: ModelPreset) -> Row {
-    let in_use = model.config.preset(model.recommended) == preset;
-    let size = (pith_infer::preset(preset).bytes + BYTES_PER_MB / 2) / BYTES_PER_MB;
-    let mut caption = format!(
-        "{} MB download, about {} MB of memory",
-        number(size),
-        number(preset.loaded_mib())
+    let recommended = preset == model.recommended;
+    let choose = Action::Apply(Setting::Model(preset));
+    let delete = || button("Delete", preset, Action::Emit(UiEvent::DeleteModel(preset)));
+    let download = || button("Download and use", preset, choose.clone());
+    let row = Row::titled(preset.label()).reserving(
+        vec![download(), delete()],
+        &caption(preset, recommended, true),
     );
-    if preset == model.recommended {
-        caption.push_str(RECOMMENDED);
+    let described = |partly| caption(preset, recommended, partly);
+    match row_state(model, preset) {
+        RowState::InUse => row.caption(&described(false)).status(IN_USE),
+        RowState::Loading => row.caption(LOADING).status(SELECTED),
+        RowState::Downloading(transfer) => row
+            .caption(&format!("{DOWNLOADING} {}", transfer.describe()))
+            .status(SELECTED),
+        RowState::Failed(error) => row.voiced(&error, Voice::Alert).control(Item::button(
+            RETRY_LABEL,
+            Tone::Primary,
+            Action::Emit(UiEvent::Command(TrayCommand::Retry)),
+        )),
+        RowState::Saved => row
+            .caption(&described(false))
+            .buttons(vec![button("Use", preset, choose.clone()), delete()]),
+        RowState::Partial => row
+            .caption(&described(true))
+            .buttons(vec![download(), delete()]),
+        RowState::Absent => row.caption(&described(false)).control(download()),
     }
-    let row = Row::titled(preset.label()).caption(&caption);
-    if in_use {
-        return row.status(IN_USE);
-    }
-    let name = format!("Use: {} model", preset.label());
-    let button =
-        Item::button("Use", Tone::Standard, Action::Apply(Setting::Model(preset))).named(&name);
-    row.control(button)
+}
+
+fn picker_rows(model: &Model) -> Vec<Row> {
+    ModelPreset::ALL
+        .into_iter()
+        .map(|preset| preset_row(model, preset))
+        .collect()
 }
 
 fn external_row(config: &Config, backend: &Backend) -> Row {
@@ -101,11 +179,7 @@ fn performance_rows(model: &Model) -> Vec<Row> {
 pub fn build(model: &Model, sheet: &mut Sheet) {
     match model.config.backend(model.recommended) {
         Backend::Preset(_) => {
-            let rows = ModelPreset::ALL
-                .into_iter()
-                .map(|preset| preset_row(model, preset))
-                .collect();
-            sheet.list(rows);
+            sheet.list(picker_rows(model));
         }
         external => sheet.list(vec![external_row(&model.config, &external)]),
     }

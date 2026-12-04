@@ -1,7 +1,8 @@
 use pith_core::{KeyAction, Setting, Tidied};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    EndPaint, HDC, MapWindowPoints, PAINTSTRUCT, RDW_ALLCHILDREN, RDW_INVALIDATE, RedrawWindow,
+    EndPaint, HDC, InvalidateRect, MapWindowPoints, PAINTSTRUCT, RDW_ALLCHILDREN, RDW_INVALIDATE,
+    RDW_UPDATENOW, RedrawWindow,
 };
 use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
@@ -10,7 +11,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, w};
 
 use super::action::Action;
-use super::controls::{plan, reconcile};
+use super::controls::{draw_unrevealed, handing_focus_over, plan, reconcile};
 use super::layout::{self, DEFAULT_CLIENT, FIELD_ID, Field, MIN_CLIENT, NAV_ID, PAGE_ID};
 use super::model::{self, Model, read, update};
 use super::page::Page;
@@ -18,7 +19,7 @@ use super::pages::refused_note;
 use super::recorder::{Recorded, interpret};
 use super::slider::{self, TBM_GETPOS};
 use super::view::{draw_item, paint_page};
-use super::{Overview, UiEvent, emit, picker};
+use super::{Overview, UiEvent, emit, picker, scrollbar};
 use crate::control::messages::{WM_CLICKED, WM_RECORDED, WM_RELAYOUT};
 use crate::system::appearance::{animations_enabled, is_animation_change};
 use crate::system::wide::wide;
@@ -33,6 +34,7 @@ const WHEEL_STEP: i32 = 120;
 const PAGE_STEP: i32 = 96;
 const REVEAL_MARGIN: i32 = 16;
 const SCREEN_SHARE_PERCENT: i32 = 90;
+const TEXT_BLEED: i32 = 2;
 const UNUSABLE_KEY: &str = "That key can not be used for a shortcut.";
 
 fn frame_for(scale: Scale, logical: (i32, i32)) -> (i32, i32) {
@@ -46,9 +48,27 @@ fn redraw(window: HWND) {
     }
 }
 
+fn paint_now(window: HWND) {
+    unsafe {
+        let _ = RedrawWindow(Some(window), None, None, RDW_UPDATENOW | RDW_ALLCHILDREN);
+    }
+}
+
 fn repaint_page(window: HWND) {
     unsafe {
         let _ = RedrawWindow(Some(window), None, None, RDW_INVALIDATE);
+    }
+}
+
+pub(super) fn repaint_area(window: HWND, area: RECT) {
+    let wider = RECT {
+        left: area.left - TEXT_BLEED,
+        top: area.top - TEXT_BLEED,
+        right: area.right + TEXT_BLEED,
+        bottom: area.bottom + TEXT_BLEED,
+    };
+    unsafe {
+        let _ = InvalidateRect(Some(window), Some(&wider), false);
     }
 }
 
@@ -59,13 +79,33 @@ pub fn relayout(window: HWND) {
     if update(|model| model.fit(built.content_height)) == Some(true) {
         built = read(layout::build).unwrap_or(built);
     }
-    let Some(changed) = update(|model| std::mem::replace(&mut model.layout, built) != model.layout)
-    else {
+    let Some((changed, area, thumb_moved)) = update(|model| {
+        let before = std::mem::replace(&mut model.layout, built);
+        (
+            before != model.layout,
+            before.repaint_area(&model.layout),
+            before.thumb != model.layout.thumb,
+        )
+    }) else {
         return;
     };
-    reconcile(window, ui::instance().unwrap_or_default(), &plan());
-    if changed {
-        repaint_page(window);
+    reconcile(
+        window,
+        ui::instance().unwrap_or_default(),
+        &plan(),
+        |rebuilt| {
+            match (changed, area) {
+                (false, _) => {}
+                (true, Some(area)) => repaint_area(window, area),
+                (true, None) => repaint_page(window),
+            }
+            if rebuilt {
+                paint_now(window);
+            }
+        },
+    );
+    if thumb_moved {
+        scrollbar::rehover(window);
     }
 }
 
@@ -100,15 +140,22 @@ fn retheme(window: HWND) {
 }
 
 fn paint_client(window: HWND, hdc: HDC) {
+    paint_with(window, hdc, |_| {});
+}
+
+fn paint_with(window: HWND, hdc: HDC, then: impl FnOnce(HDC)) {
     read(|model| {
-        ui::paint(
+        ui::paint_then(
             hdc,
             ui::client_rect(window),
             model.scale,
             model.theme.palette.page,
-            |canvas| {
-                paint_page(canvas, model);
-            },
+            (
+                |canvas: &ui::Canvas| {
+                    paint_page(canvas, model);
+                },
+                then,
+            ),
         );
     });
 }
@@ -394,7 +441,7 @@ fn command(window: HWND, wparam: WPARAM, lparam: LPARAM) {
         },
         BN_CLICKED => defer_click(window, id),
         EN_SETFOCUS if (FIELD_ID..PAGE_ID).contains(&id) => reveal(window, control),
-        BN_SETFOCUS => reveal(window, control),
+        BN_SETFOCUS if !handing_focus_over() => reveal(window, control),
         EN_CHANGE if id == Field::Search.id() => search_changed(window),
         EN_CHANGE if (FIELD_ID..PAGE_ID).contains(&id) => field::refresh(control),
         BN_KILLFOCUS => recorder_lost_focus(window),
@@ -486,12 +533,16 @@ unsafe extern "system" fn procedure(
         WM_PAINT => {
             let mut paint = PAINTSTRUCT::default();
             let hdc = ui::begin_paint(window, &mut paint);
-            paint_client(window, hdc);
+            paint_with(window, hdc, draw_unrevealed);
             unsafe {
                 let _ = EndPaint(window, &paint);
             }
         }
         WM_PRINTCLIENT => paint_client(window, HDC(wparam.0 as _)),
+        message if scrollbar::handles(message) => {
+            scrollbar::handle(window, message, lparam);
+            return unsafe { DefWindowProcW(window, message, wparam, lparam) };
+        }
         WM_MOUSEWHEEL => scroll(window, ((wparam.0 >> 16) as u16 as i16).into()),
         WM_SIZE if wparam.0 as u32 != SIZE_MINIMIZED => resized(window, lparam),
         WM_GETMINMAXINFO => limit_size(window, lparam),

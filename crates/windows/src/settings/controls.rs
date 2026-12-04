@@ -1,22 +1,95 @@
+use std::cell::{Cell, RefCell};
+
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::InvalidateRect;
+use windows::Win32::Graphics::Gdi::{HDC, InvalidateRect, SetViewportOrgEx, ValidateRect};
 use windows::Win32::UI::Controls::{TBM_SETPOS, TBM_SETRANGEMAX, TBM_SETRANGEMIN};
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetFocus, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BM_GETCHECK, BM_SETCHECK, DestroyWindow, GetDlgCtrlID, GetDlgItem, SWP_NOACTIVATE,
-    SWP_NOZORDER, SendMessageW, SetWindowPos, SetWindowTextW,
+    BM_GETCHECK, BM_SETCHECK, BeginDeferWindowPos, DeferWindowPos, DestroyWindow,
+    EndDeferWindowPos, GetDlgCtrlID, GetDlgItem, HWND_TOP, SW_HIDE, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOREDRAW, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW, SetWindowPos,
+    SetWindowTextW, ShowWindow, WM_SETREDRAW,
 };
 use windows::core::PCWSTR;
 
 use super::layout::{Class, Face, Field, PAGE_ID, Placed};
 use super::model::{Live, read, update};
-use super::{recorder, slider};
+use super::{Page, recorder, slider};
 use crate::system::wide::wide;
 use crate::ui::field;
-use crate::ui::{Parent, Rgb, height, width};
+use crate::ui::{Parent, Rgb, height, request_draw, width};
 
 const CHECKED: usize = 1;
 const UNCHECKED: usize = 0;
+
+struct Unrevealed {
+    control: HWND,
+    bounds: RECT,
+    drawn: bool,
+}
+
+thread_local! {
+    static HANDING_FOCUS_OVER: Cell<bool> = const { Cell::new(false) };
+    static UNREVEALED: RefCell<Vec<Unrevealed>> = const { RefCell::new(Vec::new()) };
+}
+
+pub fn draw_unrevealed(hdc: HDC) {
+    UNREVEALED.with_borrow_mut(|held| {
+        for entry in held {
+            unsafe {
+                let _ = SetViewportOrgEx(hdc, entry.bounds.left, entry.bounds.top, None);
+            }
+            request_draw(entry.control, hdc, false);
+            unsafe {
+                let _ = SetViewportOrgEx(hdc, 0, 0, None);
+            }
+            entry.drawn = true;
+        }
+    });
+}
+
+fn hold_back(control: HWND, bounds: RECT) {
+    unsafe {
+        let _ = ShowWindow(control, SW_HIDE);
+    }
+    UNREVEALED.with_borrow_mut(|held| {
+        held.push(Unrevealed {
+            control,
+            bounds,
+            drawn: false,
+        });
+    });
+}
+
+fn reveal() {
+    for entry in UNREVEALED.take() {
+        unsafe {
+            let _ = SetWindowPos(
+                entry.control,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_SHOWWINDOW
+                    | SWP_NOMOVE
+                    | SWP_NOSIZE
+                    | SWP_NOZORDER
+                    | SWP_NOACTIVATE
+                    | SWP_NOREDRAW,
+            );
+            if entry.drawn {
+                let _ = ValidateRect(Some(entry.control), None);
+            } else {
+                let _ = InvalidateRect(Some(entry.control), None, false);
+            }
+        }
+    }
+}
+
+pub fn handing_focus_over() -> bool {
+    HANDING_FOCUS_OVER.get()
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Spec {
@@ -124,6 +197,17 @@ fn keep_check(control: HWND, spec: &Spec) {
     }
 }
 
+fn allow_redraw(window: HWND, allowed: bool) {
+    unsafe {
+        SendMessageW(
+            window,
+            WM_SETREDRAW,
+            Some(WPARAM(usize::from(allowed))),
+            None,
+        );
+    }
+}
+
 fn sync(control: HWND, spec: &Spec, applied: bool, before: Option<&Spec>) {
     keep_check(control, spec);
     if before == Some(spec) {
@@ -131,19 +215,6 @@ fn sync(control: HWND, spec: &Spec, applied: bool, before: Option<&Spec>) {
     }
     let changed =
         |differs: fn(&Spec, &Spec) -> bool| before.is_none_or(|earlier| differs(earlier, spec));
-    if changed(|earlier, now| earlier.bounds != now.bounds) {
-        unsafe {
-            let _ = SetWindowPos(
-                control,
-                None,
-                spec.bounds.left,
-                spec.bounds.top,
-                width(spec.bounds),
-                height(spec.bounds),
-                SWP_NOZORDER | SWP_NOACTIVATE,
-            );
-        }
-    }
     if changed(|earlier, now| earlier.enabled != now.enabled) {
         unsafe {
             let _ = EnableWindow(control, spec.enabled);
@@ -162,11 +233,6 @@ fn sync(control: HWND, spec: &Spec, applied: bool, before: Option<&Spec>) {
         && changed(|earlier, now| earlier.face != now.face)
     {
         set_range(control, (value, low, high));
-    }
-    if before.is_some() {
-        unsafe {
-            let _ = InvalidateRect(Some(control), None, false);
-        }
     }
 }
 
@@ -193,7 +259,88 @@ fn focused_id(window: HWND) -> Option<i32> {
     (id != 0 && item(window, id) == focus).then_some(id)
 }
 
-pub fn reconcile(window: HWND, instance: HINSTANCE, specs: &[Spec]) {
+fn place(control: HWND, bounds: RECT) {
+    unsafe {
+        let _ = SetWindowPos(
+            control,
+            None,
+            bounds.left,
+            bounds.top,
+            width(bounds),
+            height(bounds),
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+    }
+}
+
+fn move_together(moves: &[(HWND, RECT)]) {
+    if moves.is_empty() {
+        return;
+    }
+    let Ok(mut batch) = (unsafe { BeginDeferWindowPos(moves.len() as i32) }) else {
+        moves
+            .iter()
+            .for_each(|(control, bounds)| place(*control, *bounds));
+        return;
+    };
+    for (control, bounds) in moves {
+        let queued = unsafe {
+            DeferWindowPos(
+                batch,
+                *control,
+                None,
+                bounds.left,
+                bounds.top,
+                width(*bounds),
+                height(*bounds),
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            )
+        };
+        match queued {
+            Ok(next) => batch = next,
+            Err(_) => {
+                moves
+                    .iter()
+                    .for_each(|(control, bounds)| place(*control, *bounds));
+                return;
+            }
+        }
+    }
+    unsafe {
+        let _ = EndDeferWindowPos(batch);
+    }
+}
+
+fn keep_order(window: HWND, specs: &[Spec], created: &[i32]) {
+    let mut above: Option<HWND> = None;
+    for spec in specs {
+        let control = item(window, spec.id);
+        if control.is_invalid() {
+            continue;
+        }
+        if created.contains(&spec.id) {
+            unsafe {
+                let _ = SetWindowPos(
+                    control,
+                    Some(above.unwrap_or(HWND_TOP)),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOREDRAW,
+                );
+            }
+        }
+        above = Some(control);
+    }
+}
+
+pub fn reconcile(
+    window: HWND,
+    instance: HINSTANCE,
+    specs: &[Spec],
+    settle: impl FnOnce(bool),
+) -> bool {
     let page = read(|model| model.page).unwrap_or_default();
     let signature: Vec<(i32, Class)> = specs
         .iter()
@@ -211,51 +358,118 @@ pub fn reconcile(window: HWND, instance: HINSTANCE, specs: &[Spec]) {
         specs: specs.to_vec(),
     };
     let previous = update(|model| std::mem::replace(&mut model.live, live)).unwrap_or_default();
-    let rebuilt = previous.controls != signature;
-    let survives = |spec: &Spec| {
-        !rebuilt
-            || (!is_page_control(spec.id) && previous.controls.iter().any(|(id, _)| *id == spec.id))
+    let same_page = previous.page == page;
+    let kept = |id: i32, class: Class| {
+        (same_page || !is_page_control(id)) && previous.controls.contains(&(id, class))
     };
     let focused = focused_id(window);
     let parent = Parent {
         hwnd: window,
         instance,
     };
-    if rebuilt {
-        for (id, _) in previous
-            .controls
+    let mut rebuilt = false;
+    allow_redraw(window, false);
+    for (id, class) in &previous.controls {
+        if !signature
             .iter()
-            .filter(|(id, _)| is_page_control(*id) || !signature.iter().any(|(kept, _)| kept == id))
+            .any(|(next, now)| next == id && now == class)
+            || !kept(*id, *class)
         {
+            rebuilt = true;
             unsafe {
                 let _ = DestroyWindow(item(window, *id));
             }
         }
-        for spec in specs {
-            if !survives(spec) {
-                let _ = create(&parent, spec);
+    }
+    let mut created = Vec::new();
+    for spec in specs {
+        if !kept(spec.id, spec.face.class()) {
+            rebuilt = true;
+            if let Ok(control) = create(&parent, spec)
+                && same_page
+                && spec.face.class() == Class::Push
+            {
+                hold_back(control, spec.bounds);
             }
+            created.push(spec.id);
         }
     }
+    let mut moves = Vec::new();
+    let mut touched = Vec::new();
     for spec in specs {
         let applied = previous.texts.contains(&(spec.id, spec.text.clone()));
-        let before = survives(spec)
+        let before = kept(spec.id, spec.face.class())
             .then(|| previous.specs.iter().find(|earlier| earlier.id == spec.id))
             .flatten();
-        sync(item(window, spec.id), spec, applied, before);
-    }
-    let first_page = specs.iter().find(|spec| is_page_control(spec.id));
-    let target = focused.map(|id| {
-        let survives = specs.iter().any(|spec| spec.id == id);
-        let left_page = is_page_control(id) && previous.page != page;
-        match first_page {
-            Some(spec) if left_page || !survives => spec.id,
-            _ => id,
+        let control = item(window, spec.id);
+        if before.is_some_and(|earlier| earlier.bounds != spec.bounds) {
+            moves.push((control, spec.bounds));
         }
-    });
-    if let Some(id) = target {
+        if before != Some(spec) {
+            touched.push(control);
+        }
+        sync(control, spec, applied, before);
+    }
+    move_together(&moves);
+    if !created.is_empty() {
+        keep_order(window, specs, &created);
+    }
+    allow_redraw(window, true);
+    restore_focus(window, (&previous, specs), (focused, page));
+    for control in touched {
         unsafe {
-            let _ = SetFocus(Some(item(window, id)));
+            let _ = InvalidateRect(Some(control), None, false);
         }
     }
+    settle(rebuilt);
+    reveal();
+    rebuilt
+}
+
+fn nearest_kept(earlier: &[Spec], now: &[Spec], id: i32) -> Option<i32> {
+    let centre = |spec: &Spec| {
+        (
+            (spec.bounds.left + spec.bounds.right) / 2,
+            (spec.bounds.top + spec.bounds.bottom) / 2,
+        )
+    };
+    let gone = centre(earlier.iter().find(|spec| spec.id == id)?);
+    earlier
+        .iter()
+        .filter(|spec| spec.id != id && now.iter().any(|next| next.id == spec.id && next.enabled))
+        .min_by_key(|spec| {
+            let (x, y) = centre(spec);
+            (x - gone.0).abs() + (y - gone.1).abs()
+        })
+        .map(|spec| spec.id)
+}
+
+fn restore_focus(
+    window: HWND,
+    (previous, specs): (&Live, &[Spec]),
+    (focused, page): (Option<i32>, Page),
+) {
+    let Some(id) = focused else {
+        return;
+    };
+    let survives = specs.iter().any(|spec| spec.id == id);
+    let left_page = is_page_control(id) && previous.page != page;
+    let first_page = || {
+        specs
+            .iter()
+            .find(|spec| is_page_control(spec.id))
+            .map(|spec| spec.id)
+    };
+    let target = match (survives, left_page) {
+        (true, false) => id,
+        (false, false) => nearest_kept(&previous.specs, specs, id)
+            .or_else(first_page)
+            .unwrap_or(id),
+        (_, true) => first_page().unwrap_or(id),
+    };
+    HANDING_FOCUS_OVER.set(true);
+    unsafe {
+        let _ = SetFocus(Some(item(window, target)));
+    }
+    HANDING_FOCUS_OVER.set(false);
 }

@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -30,13 +30,25 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, w};
 
-use crate::common::{announced_role, window_rect};
+use crate::common::{announced_role, window_rect, window_title};
 use crate::report::Row;
 use crate::sampler::Sampler;
+
+mod models;
 
 const HOME_CLASS: windows::core::PCWSTR = w!("PithHome");
 const NOTEPAD_CLASS: windows::core::PCWSTR = w!("Notepad");
 const READY_WAIT: Duration = Duration::from_secs(600);
+
+static MISSED: AtomicUsize = AtomicUsize::new(0);
+
+fn miss() {
+    MISSED.fetch_add(1, Ordering::Relaxed);
+}
+
+pub fn missed() -> usize {
+    MISSED.load(Ordering::Relaxed)
+}
 const START_WAIT: Duration = Duration::from_secs(150);
 const SETTLE: Duration = Duration::from_millis(1500);
 const IDLE_FOR: Duration = Duration::from_secs(30);
@@ -337,8 +349,20 @@ impl Session {
     }
 
     fn watch(&self, name: &str, body: impl FnOnce(&Sampler)) -> Row {
+        self.watch_with(name, false, body)
+    }
+
+    fn watch_actions(&self, name: &str, body: impl FnOnce(&Sampler)) -> Row {
+        self.watch_with(name, true, body)
+    }
+
+    fn watch_with(&self, name: &str, checked: bool, body: impl FnOnce(&Sampler)) -> Row {
         self.say(name);
-        let sampler = Sampler::start(self.target.clone(), self.page, 0);
+        let sampler = if checked {
+            Sampler::start_checked(self.target.clone(), self.page)
+        } else {
+            Sampler::start(self.target.clone(), self.page, 0)
+        };
         std::thread::sleep(SETTLE);
         body(&sampler);
         std::thread::sleep(SETTLE);
@@ -372,14 +396,20 @@ fn idle(session: &Session) -> Vec<Row> {
 }
 
 fn hover(session: &Session) -> Vec<Row> {
-    session.go(PAGES[0].1);
+    hover_on(session, PAGES[0].1, "hover")
+}
+
+fn hover_on(session: &Session, page: i32, label: &str) -> Vec<Row> {
+    session.go(page);
     let buttons: Vec<Control> = controls(session.window)
         .into_iter()
         .filter(|control| control.id >= PAGE_FIRST_ID && control.class == BUTTON_CLASS)
         .collect();
-    let mut outside = session.watch("hover-outside-the-control", |sampler| {
+    let mut outside = session.watch(&format!("{label}-outside-the-control"), |sampler| {
         for button in &buttons {
-            let area = window_rect(button.hwnd);
+            let Some(area) = models::reveal(session, button.hwnd) else {
+                continue;
+            };
             sampler.ignore(Some(area));
             move_to(center(area).0, center(area).1);
             std::thread::sleep(HOVER_DWELL);
@@ -391,6 +421,13 @@ fn hover(session: &Session) -> Vec<Row> {
     outside.name = format!("{} ({} controls)", outside.name, buttons.len());
     let mut worst = crate::sampler::Report::default();
     for button in &buttons {
+        if models::reveal(session, button.hwnd).is_none() {
+            println!(
+                "LIVE hover {label} control {:?} could not be scrolled into view",
+                window_title(button.hwnd)
+            );
+            continue;
+        }
         let only = Arc::new(AtomicIsize::new(button.hwnd.0 as isize));
         let sampler = Sampler::start(only, session.page, 0);
         std::thread::sleep(HOVER_DWELL);
@@ -400,6 +437,15 @@ fn hover(session: &Session) -> Vec<Row> {
         park();
         std::thread::sleep(HOVER_DWELL);
         let report = sampler.finish();
+        let size = window_rect(button.hwnd);
+        println!(
+            "LIVE hover {label} control {:?} {}x{} captures {} distinct {}",
+            window_title(button.hwnd),
+            size.right - size.left,
+            size.bottom - size.top,
+            report.captures,
+            report.distinct
+        );
         worst.flashes += report.flashes;
         worst.captures += report.captures;
         if report.distinct > worst.distinct {
@@ -413,8 +459,9 @@ fn hover(session: &Session) -> Vec<Row> {
     }
     let control = Row {
         pass: "live".to_string(),
-        name: "hover-one-control (max distinct frames of any control; 3 is a clean in and out)"
-            .to_string(),
+        name: format!(
+            "{label}-one-control (max distinct frames of any control; 3 is a clean in and out)"
+        ),
         report: worst,
     };
     vec![outside, control]
@@ -1120,6 +1167,12 @@ pub fn run(exe: &Path, page: u32, out: &str) -> Vec<Row> {
     }
     if crate::wanted("--scenario", "churn") {
         rows.push(churn(&session));
+    }
+    if crate::wanted("--scenario", "modelpage") {
+        rows.extend(models::page(&session));
+    }
+    if crate::wanted("--scenario", "models") {
+        rows.extend(models::picker(&session));
     }
     session.say("done");
     let Session {

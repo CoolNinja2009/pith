@@ -1,5 +1,5 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering};
 use std::thread::JoinHandle;
 
 use pith_core::{Config, Reach, Transfer};
@@ -9,14 +9,16 @@ use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    HWND_TOPMOST, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, ShowWindow,
-    WM_CHAR,
+    HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, WM_CHAR,
 };
 
 #[path = "../common/mod.rs"]
 mod common;
 mod drive;
+mod layout_check;
 mod live;
+mod model_page;
+mod pages;
 mod report;
 mod sampler;
 mod scenarios;
@@ -24,7 +26,7 @@ mod scenarios;
 use drive::{send, wait};
 use report::Row;
 use sampler::Sampler;
-use scenarios::SETTINGS;
+use scenarios::{Rig, SETTINGS};
 
 const OUT_DIR: &str = "target/flicker";
 const LEAD: u64 = 300;
@@ -34,9 +36,18 @@ const OPEN_HOLD: u64 = 700;
 const OPEN_GAP: u64 = 200;
 const DOWNLOAD_GAP: u64 = 250;
 const DOWNLOAD_EVENTS: u64 = 40;
+const TICK_REPAINT_LIMIT: f32 = 0.2;
+const FIRST_STEADY_TICK: u64 = 2;
 const MODEL_BYTES: u64 = 397_000_000;
 const PRACTICE_TEXT: &str = " the team on friday about the new plan";
 const TYPE_GAP: u64 = 55;
+const ACTION_SCENARIOS: [&str; 5] = [
+    "model-switch",
+    "model-download",
+    "model-cancel",
+    "model-error",
+    "model-delete",
+];
 const LIGHT_PAGE: u32 = 0xFBF8F2;
 const DARK_PAGE: u32 = 0x25221E;
 
@@ -126,11 +137,17 @@ fn on_top(hwnd: HWND) {
 }
 
 fn watch(pass: Pass, name: &str, target: &Arc<AtomicIsize>, body: impl FnOnce()) -> Row {
-    let sampler = Sampler::start(
-        target.clone(),
-        pass.page(),
-        option("--frames").parse().unwrap_or(0),
-    );
+    let sampler = if name == "onboarding-open" {
+        Sampler::start_opening(target.clone(), pass.page())
+    } else if ACTION_SCENARIOS.contains(&name) {
+        Sampler::start_checked(target.clone(), pass.page())
+    } else {
+        Sampler::start(
+            target.clone(),
+            pass.page(),
+            option("--frames").parse().unwrap_or(0),
+        )
+    };
     wait(LEAD);
     body();
     wait(LEAD);
@@ -147,7 +164,18 @@ fn aim(target: &AtomicIsize, hwnd: HWND) {
 
 fn settings_rows(pass: Pass, target: &Arc<AtomicIsize>) -> Vec<Row> {
     let mut rows = Vec::new();
-    for (name, scenario) in SETTINGS
+    let mut every: Vec<pages::Named> = SETTINGS
+        .into_iter()
+        .map(|(name, scenario)| {
+            (
+                name.to_string(),
+                Box::new(scenario) as Box<dyn Fn(&mut Rig)>,
+            )
+        })
+        .collect();
+    every.extend(pages::scenarios());
+    every.extend(model_page::scenarios());
+    for (name, scenario) in every
         .into_iter()
         .filter(|(name, _)| wanted("--scenario", name))
     {
@@ -156,7 +184,7 @@ fn settings_rows(pass: Pass, target: &Arc<AtomicIsize>) -> Vec<Row> {
         aim(target, rig.hwnd);
         rig.window.show();
         wait(SETTLE);
-        rows.push(watch(pass, name, target, || scenario(&mut rig)));
+        rows.push(watch(pass, &name, target, || scenario(&mut rig)));
         target.store(0, Ordering::Relaxed);
         drop(rig);
         wait(OPEN_GAP);
@@ -179,6 +207,23 @@ fn open_close(pass: Pass, target: &Arc<AtomicIsize>) -> Row {
     })
 }
 
+static OVERPAINTED: AtomicUsize = AtomicUsize::new(0);
+
+fn say_tick_repaints(pass: Pass, shares: &[f32]) {
+    let worst = shares.iter().copied().fold(0.0, f32::max);
+    let over = shares
+        .iter()
+        .filter(|share| **share > TICK_REPAINT_LIMIT)
+        .count();
+    println!(
+        "REPAINT {} onboarding-download ticks={} worst={:.3} limit={TICK_REPAINT_LIMIT} over={over}",
+        pass.label(),
+        shares.len(),
+        worst
+    );
+    OVERPAINTED.fetch_add(over, Ordering::Relaxed);
+}
+
 fn onboarding_rows(pass: Pass, target: &Arc<AtomicIsize>) -> Vec<Row> {
     let marker = std::env::temp_dir().join("pith-flicker-marker");
     let mut window =
@@ -187,12 +232,11 @@ fn onboarding_rows(pass: Pass, target: &Arc<AtomicIsize>) -> Vec<Row> {
     on_top(controls.window);
     aim(target, controls.window);
     let mut rows = vec![watch(pass, "onboarding-open", target, || {
-        unsafe {
-            let _ = ShowWindow(controls.window, SW_SHOWNORMAL);
-        }
+        window.show();
         wait(OPEN_HOLD);
     })];
     rows.push(watch(pass, "onboarding-download", target, || {
+        let mut shares = Vec::new();
         for event in 0..DOWNLOAD_EVENTS {
             let done = MODEL_BYTES / DOWNLOAD_EVENTS * event;
             window.event(OnboardingEvent::Progress(Transfer {
@@ -200,10 +244,14 @@ fn onboarding_rows(pass: Pass, target: &Arc<AtomicIsize>) -> Vec<Row> {
                 total: MODEL_BYTES,
                 bytes_per_second: Some(4_100_000),
             }));
+            if event >= FIRST_STEADY_TICK {
+                shares.push(drive::pending_share(controls.window));
+            }
             wait(DOWNLOAD_GAP);
         }
         window.event(OnboardingEvent::Loading);
         wait(OPEN_HOLD);
+        say_tick_repaints(pass, &shares);
     }));
     rows.push(watch(pass, "onboarding-practice", target, || {
         window.event(OnboardingEvent::Ready);
@@ -237,6 +285,7 @@ fn main() {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
     let strict = std::env::args().any(|argument| argument == "--strict");
+    let layout_strict = std::env::args().any(|argument| argument == "--layout-strict");
     let out = Some(option("--out"))
         .filter(|out| !out.is_empty())
         .unwrap_or(OUT_DIR.to_string());
@@ -260,7 +309,11 @@ fn main() {
             .map(|row| row.report.native_frames)
             .sum::<usize>();
         let no_native = std::env::args().any(|argument| argument == "--no-native");
-        if (strict && flashes > 0) || (no_native && native > 0) {
+        let broken = layout_strict
+            && (report::layout_faults(&rows) > 0
+                || live::missed() > 0
+                || OVERPAINTED.load(Ordering::Relaxed) > 0);
+        if (strict && flashes > 0) || (no_native && native > 0) || broken {
             std::process::exit(1);
         }
         return;
@@ -286,7 +339,9 @@ fn main() {
     }
     pith_windows::release_resources();
     let flashes = report::publish(&rows, &out);
-    if strict && flashes > 0 {
+    let broken = layout_strict
+        && (report::layout_faults(&rows) > 0 || OVERPAINTED.load(Ordering::Relaxed) > 0);
+    if (strict && flashes > 0) || broken {
         std::process::exit(1);
     }
 }
