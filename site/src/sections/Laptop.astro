@@ -8,6 +8,8 @@ const specs = [
   { title: 'No keyboard hook', body: 'On Windows, Pith never sees your keystrokes.' },
 ];
 
+const settingsShot = { src: '/img/settings-general.webp', width: 960, height: 760 };
+
 const privacy = [
   { term: 'What you type', detail: 'Kept in memory, never sent.' },
   { term: 'Your style', detail: 'Off until you turn it on. Then kept on this PC, encrypted on Windows.' },
@@ -24,8 +26,8 @@ const privacy = [
     </div>
     <div class="laptop">
       <figure class="shot" data-reveal="wipe">
-        <figcaption><h3>Settings, light or dark.</h3></figcaption>
-        <img src="/img/settings-dark.webp" width="960" height="719" alt="Pith settings in dark mode: the sidebar, suggest as I type, when to suggest, how often and suggestion length" loading="lazy" />
+        <figcaption><h3>Settings. Choose when it suggests and how often.</h3></figcaption>
+        <img src={settingsShot.src} width={settingsShot.width} height={settingsShot.height} alt="Pith's General settings page in dark mode. Under Suggestions: Suggest as I type is on, When to suggest is set to As I type, How often to Normal, Suggestion length to Normal and Tab keeps to A phrase. Under Writing, Fix typos is on." loading="lazy" />
       </figure>
       <dl class="specs">
         {specs.map((spec, i) => (
@@ -56,8 +58,8 @@ const privacy = [
   .band a { color: var(--color-on-dark); text-decoration-color: var(--color-on-dark-ghost); }
   .laptop { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--space-2xl); align-items: start; }
   .shot { display: grid; gap: var(--space-lg); margin: 0; }
-  .shot h3 { font-size: var(--text-2xl); }
-  .shot img { border: 1px solid var(--color-dark-rule); border-radius: 14px; }
+  .shot h3 { font-size: var(--text-xl); }
+  .shot img { width: 100%; border-radius: var(--radius-key); box-shadow: 0 0 0 1px color-mix(in oklch, var(--color-on-dark) 10%, transparent), 0 30px 60px -30px color-mix(in oklch, var(--color-ink) 60%, transparent); }
   .specs { margin: 0; }
   .spec { display: grid; gap: var(--space-xs); padding-block: var(--space-lg); }
   .spec:last-child { border-bottom: 1px solid var(--color-dark-rule); }
@@ -73,6 +75,7 @@ const privacy = [
   .rows dd { margin: 0; color: var(--color-on-dark-muted); }
   @media (max-width: 60rem) {
     .laptop { grid-template-columns: minmax(0, 1fr); gap: var(--space-xl); }
+    .shot h3 { font-size: var(--text-lg); }
     .privacy, .rows div { grid-template-columns: minmax(0, 1fr); gap: var(--space-xs); }
     .privacy { gap: var(--space-xl); }
   }
