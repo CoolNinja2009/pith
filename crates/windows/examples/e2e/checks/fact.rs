@@ -23,7 +23,7 @@ struct Evidence {
     text: &'static str,
 }
 
-const EVIDENCE: [Evidence; 10] = [
+const EVIDENCE: [Evidence; 15] = [
     Evidence {
         app: "chrome.exe",
         title: "Calendar - Google Chrome",
@@ -74,6 +74,31 @@ const EVIDENCE: [Evidence; 10] = [
         title: "Travel - Word",
         text: "Travel allowance for the Herons trip is 5,000 EUR. Travel allowance for the Kittens trip starts on 1 June.",
     },
+    Evidence {
+        app: "sheets.exe",
+        title: "Catering - Sheets",
+        text: "The catering deposit confirmed for the Basilica gala dinner is $1,500.",
+    },
+    Evidence {
+        app: "tickets.exe",
+        title: "Tickets - Tickets",
+        text: "The ticket price announced for the Violet recital season is $12.50.",
+    },
+    Evidence {
+        app: "capital.exe",
+        title: "Round - Capital",
+        text: "The seed round closed for the Cobalt startup is $5 million.",
+    },
+    Evidence {
+        app: "grants.exe",
+        title: "Fund - Grants",
+        text: "The scholarship fund pledged for the Mango cohort is Rs 1,50,000.",
+    },
+    Evidence {
+        app: "vendors.exe",
+        title: "Vendors - Vendors",
+        text: "The vendor retainer agreed for the Quartz summit is $2,000.",
+    },
 ];
 
 struct Offers {
@@ -83,7 +108,7 @@ struct Offers {
     replacement: &'static str,
 }
 
-const OFFERS: [Offers; 15] = [
+const OFFERS: [Offers; 17] = [
     Offers {
         typed: "the orchard budget review meeting for quarterly planning is on Friday",
         boundary: " ",
@@ -174,6 +199,38 @@ const OFFERS: [Offers; 15] = [
         word: "3 June",
         replacement: "1 June",
     },
+    Offers {
+        typed: "the catering deposit confirmed for the basilica gala dinner is $1,200",
+        boundary: ".",
+        word: "$1,200",
+        replacement: "$1,500",
+    },
+    Offers {
+        typed: "the ticket price announced for the violet recital season is $12.30",
+        boundary: ".",
+        word: "$12.30",
+        replacement: "$12.50",
+    },
+];
+
+const MID_NUMBER: [(&str, &str); 5] = [
+    (
+        "the catering deposit confirmed for the basilica gala dinner is $1",
+        ",",
+    ),
+    (
+        "the ticket price announced for the violet recital season is $12",
+        ".",
+    ),
+    ("the seed round closed for the cobalt startup is $5", " "),
+    (
+        "the scholarship fund pledged for the mango cohort is Rs 1",
+        ",",
+    ),
+    (
+        "the scholarship fund pledged for the mango cohort is RS 1",
+        ",",
+    ),
 ];
 
 const QUIET: &[&str] = &[
@@ -248,6 +305,33 @@ fn prepare(rig: &mut Rig) {
     rig.settle(Duration::from_millis(600));
 }
 
+fn typing_on_is_not_declining(rig: &mut Rig) {
+    let field = rig.a;
+    let typed = "the vendor retainer agreed for the quartz summit is $1";
+    type_clause(rig, field, typed, ",");
+    let first = offered(rig);
+    rig.check(
+        "cue: a number that may still grow is flagged only when no source continues it",
+        first.is_some(),
+        format!("{first:?}"),
+    );
+    send_text(field.edit, "5");
+    rig.settle(Duration::from_millis(500));
+    let end = text_length(field.edit);
+    select_range(field.edit, end - 2, end);
+    send_text(field.edit, "");
+    std::thread::sleep(SNAPSHOT_GAP);
+    send_text(field.edit, ",");
+    let again = offered(rig);
+    rig.check(
+        "cue: typing on through a number does not decline the partial",
+        again.is_some(),
+        format!("{again:?}"),
+    );
+    rig.key(KeyAction::Dismiss);
+    rig.settle(Duration::from_millis(500));
+}
+
 pub(crate) fn cue_applies(rig: &mut Rig) {
     let field = rig.a;
     prepare(rig);
@@ -281,6 +365,14 @@ pub(crate) fn cue_applies(rig: &mut Rig) {
         }),
         format!("{offer:?}"),
     );
+    typing_on_is_not_declining(rig);
+    type_clause(
+        rig,
+        field,
+        "the orchard budget review meeting for quarterly planning is on Tuesday",
+        " ",
+    );
+    offered(rig);
     let before = get_text(field.edit);
     rig.key(KeyAction::Accept);
     let seen = rig.settle(Duration::from_millis(1500));
@@ -333,8 +425,12 @@ pub(crate) fn cue_applies(rig: &mut Rig) {
 }
 
 fn quiet(rig: &mut Rig, name: &str, typed: &str) {
+    quiet_at(rig, name, typed, " ");
+}
+
+fn quiet_at(rig: &mut Rig, name: &str, typed: &str, boundary: &str) {
     let field = rig.a;
-    type_clause(rig, field, typed, " ");
+    type_clause(rig, field, typed, boundary);
     let seen = rig.settle(QUIET_WAIT);
     rig.check(
         &format!("cue stays quiet: {name}"),
@@ -354,6 +450,14 @@ pub(crate) fn cue_stays_quiet(rig: &mut Rig) {
     prepare(rig);
     for typed in QUIET {
         quiet(rig, typed, typed);
+    }
+    for (typed, boundary) in MID_NUMBER {
+        quiet_at(
+            rig,
+            &format!("{typed}{boundary} could still become a longer number"),
+            typed,
+            boundary,
+        );
     }
     let host = rig.a.host;
     let sentence = "the orchard budget review meeting for quarterly planning is on Sunday";
