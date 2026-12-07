@@ -14,7 +14,9 @@ mod sources;
 mod stats;
 mod style;
 
+use std::cell::RefCell;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::time::Instant;
@@ -29,7 +31,7 @@ use windows::Win32::UI::HiDpi::{
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use crate::control::{Signal, control_window, next_signal};
+use crate::control::{Signal, arm_session_end, control_window, next_signal};
 use crate::field::events::Hooks;
 use crate::field::glance::Glance;
 use crate::field::reader::{Reader, Source};
@@ -82,7 +84,6 @@ pub struct Options {
     pub global_keys: bool,
     pub start: Start,
     pub data_dir: Option<PathBuf>,
-    pub notice: Option<String>,
     pub recommended: ModelPreset,
     pub updater: Option<Arc<dyn Updater>>,
     pub audio: AudioInput,
@@ -227,6 +228,7 @@ impl App {
             Signal::Timer(_) => {}
             Signal::Power => self.power_changed(),
             Signal::Locked => self.session_ended(),
+            Signal::SessionEnd => self.end_session(),
             Signal::Appearance => self.appearance_changed(),
             Signal::Hotkey(id) => self.hotkey_pressed(id),
             Signal::Reveal => {
@@ -281,21 +283,6 @@ impl App {
         self.tray_commands()
     }
 
-    fn pump(&mut self) {
-        let mut message = MSG::default();
-        while unsafe { GetMessageW(&mut message, None, 0, 0) }.as_bool() {
-            if !self.presenter.handles_dialog(&message) && !self.ask_handles(&message) {
-                unsafe {
-                    let _ = TranslateMessage(&message);
-                    DispatchMessageW(&message);
-                }
-            }
-            if self.serve() {
-                break;
-            }
-        }
-    }
-
     fn release_downloads(&mut self) {
         self.dictation.release();
         self.memories.release();
@@ -304,12 +291,22 @@ impl App {
         self.memories.finish_by(deadline);
     }
 
-    fn shutdown(mut self) {
+    fn end_session(&mut self) {
         self.collect_stats();
+        self.persist_everything();
+    }
+
+    fn persist_everything(&mut self) {
         if self.erasing.is_none() {
             self.presenter.flush_stats();
             self.save_memory(true);
+            self.save_sources();
         }
+    }
+
+    fn shutdown(mut self) {
+        self.collect_stats();
+        self.persist_everything();
         self.overlay.hide();
         self.keyboard.stop();
         if self.erasing.is_some() {
@@ -331,6 +328,25 @@ impl App {
         match self.erasing {
             Some(dir) => erase(&dir, &keep, self.worker),
             None => drop(self.worker),
+        }
+    }
+}
+
+fn pump(app: &RefCell<App>) {
+    let mut message = MSG::default();
+    while unsafe { GetMessageW(&mut message, None, 0, 0) }.as_bool() {
+        let handled = {
+            let app = app.borrow();
+            app.presenter.handles_dialog(&message) || app.ask_handles(&message)
+        };
+        if !handled {
+            unsafe {
+                let _ = TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+        }
+        if app.borrow_mut().serve() {
+            break;
         }
     }
 }
@@ -383,8 +399,18 @@ pub fn run(
     if open_home {
         app.command(TrayCommand::Open);
     }
-    app.pump();
-    app.shutdown();
+    let app = Rc::new(RefCell::new(app));
+    let weak = Rc::downgrade(&app);
+    let armed = arm_session_end(move || {
+        weak.upgrade()
+            .and_then(|app| app.try_borrow_mut().ok().map(|mut app| app.end_session()))
+            .is_some()
+    });
+    pump(&app);
+    drop(armed);
+    if let Ok(app) = Rc::try_unwrap(app) {
+        app.into_inner().shutdown();
+    }
     release_resources();
     Ok(())
 }
