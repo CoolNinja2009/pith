@@ -3,6 +3,7 @@ use std::time::{Duration, Instant};
 use pith_core::{Action, AskReport, Chord, Glimpse, Setting};
 use pith_windows::{Inbound, KeyAction};
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_ESCAPE, VK_RETURN};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, w};
@@ -24,7 +25,8 @@ const RECENT_TEXT: &str = "Vendor kickoff call with Initech finance is booked fo
 const CHANGED_LINE: &str = "Zymurgy cellar inventory counted 4812 barrels on Monday morning.";
 const CHANGED_QUESTION: &str = "zymurgy cellar inventory";
 const LONG_LINE: &str = "Zymurgy cellar inventory notes: MMMMMMMM MMMMMMMM MMMMMMMM MMMMMMMM MMMMMMMM MMMMMMMM MMMMMMMM MMMMMMMM MMMMMMMM MMMMMMMM MMMMMMMM MMMMMMMM MMMMMMMM MMMMMMMM MMMMMMMM MMMMMMMM MMMMMMMM";
-const LINES_SHOWN: usize = 4;
+const BANDS_SHOWN: usize = 5;
+const FIELD_PAD: i32 = 12;
 const INK_GAP: i32 = 60;
 const SUGGESTED_KEY: &str = "Ctrl+Shift+F7";
 
@@ -287,14 +289,27 @@ pub(crate) fn ask_panel(rig: &mut Rig) {
     rig.use_field(rig.a);
 }
 
+const DISTRACTIONS: [(&str, &str); 4] = [
+    ("Recipes - Google Chrome", "Slow roasted tomato soup needs basil, garlic and one hour in the oven."),
+    ("Trains - Google Chrome", "The night train to Pune leaves platform four at ten past eleven."),
+    ("Garden - Google Chrome", "Marigolds keep aphids away from the beans along the north fence."),
+    ("Music - Google Chrome", "The tabla lesson moved to Saturday afternoon at the community hall."),
+];
+
 fn seed_recent(rig: &Rig) {
-    rig.inbox.post(Inbound::Seen(Glimpse {
-        app: "chrome.exe".to_string(),
-        title: "Calendar - Google Chrome".to_string(),
-        text: RECENT_TEXT.to_string(),
-        at: Instant::now(),
-        window: 0,
-    }));
+    let seen = |title: &str, text: &str| {
+        rig.inbox.post(Inbound::Seen(Glimpse {
+            app: "chrome.exe".to_string(),
+            title: title.to_string(),
+            text: text.to_string(),
+            at: Instant::now(),
+            window: 0,
+        }));
+    };
+    seen("Calendar - Google Chrome", RECENT_TEXT);
+    for (title, text) in DISTRACTIONS {
+        seen(title, text);
+    }
     rig.settle(Duration::from_millis(500));
 }
 
@@ -488,7 +503,7 @@ fn names_are_spoken(rig: &mut Rig, window: HWND) {
 fn ink_bands(pixels: &[u8], width: usize) -> usize {
     let background = [pixels[0], pixels[1], pixels[2]];
     let inked = |row: &[u8]| {
-        row.chunks_exact(4).any(|pixel| {
+        row.as_chunks::<4>().0.iter().any(|pixel| {
             let spread: i32 = (0..3)
                 .map(|channel| (i32::from(pixel[channel]) - i32::from(background[channel])).abs())
                 .sum();
@@ -523,15 +538,16 @@ fn long_excerpts(rig: &mut Rig, window: HWND) -> HWND {
     let report = submit(rig, current, CHANGED_QUESTION);
     wait_until(Duration::from_secs(3), || affinity(current) == 0);
     std::thread::sleep(Duration::from_millis(400));
-    let (open, copy) = (
-        unsafe { GetDlgItem(Some(current), OPEN_ID) }.unwrap_or_default(),
+    let (field, copy) = (
+        edit_of(current).unwrap_or_default(),
         unsafe { GetDlgItem(Some(current), COPY_ID) }.unwrap_or_default(),
     );
-    let (frame, first, last) = (window_rect(current), window_rect(open), window_rect(copy));
+    let (frame, typed, last) = (window_rect(current), window_rect(field), window_rect(copy));
+    let pad = FIELD_PAD * unsafe { GetDpiForWindow(current) } as i32 / 96;
     let region = RECT {
-        left: frame.left + 8,
-        right: first.left - 4,
-        top: first.top,
+        left: frame.left + pad,
+        right: last.left - pad,
+        top: typed.bottom + pad,
         bottom: last.top - 4,
     };
     let width = (region.right - region.left).max(1) as usize;
@@ -546,8 +562,8 @@ fn long_excerpts(rig: &mut Rig, window: HWND) -> HWND {
         report
             .as_ref()
             .is_some_and(|report| !report.hits.is_empty())
-            && bands == LINES_SHOWN,
-        format!("{bands} lines of ink in a {width}x{height} area, expected {LINES_SHOWN}"),
+            && bands == BANDS_SHOWN,
+        format!("{bands} lines of ink in a {width}x{height} area, expected {BANDS_SHOWN}"),
     );
     rig.apply(Setting::HideFromCapture(true));
     let restored = wide(&original);
@@ -559,7 +575,7 @@ fn long_excerpts(rig: &mut Rig, window: HWND) -> HWND {
 
 fn notices(rig: &Rig) -> usize {
     std::fs::read_to_string(rig.data_dir.join("pith.log"))
-        .map(|log| log.matches(" notice: ").count())
+        .map(|log| log.matches(" notice: Ask did not open").count())
         .unwrap_or(0)
 }
 
