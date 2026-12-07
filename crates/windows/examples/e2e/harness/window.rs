@@ -1,8 +1,13 @@
+use std::sync::atomic::{AtomicIsize, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
+use std::time::Duration;
 
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, VK_CONTROL, VK_SHIFT, VK_SPACE, VK_V,
+};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, w};
 
@@ -12,6 +17,17 @@ pub(crate) const ES_MULTILINE: u32 = 0x0004;
 pub(crate) const ES_AUTOVSCROLL: u32 = 0x0040;
 pub(crate) const ES_PASSWORD: u32 = 0x0020;
 pub(crate) const ES_AUTOHSCROLL: u32 = 0x0080;
+
+pub(crate) static SUGGEST_CHORDS: AtomicUsize = AtomicUsize::new(0);
+
+static PASTE_DELAY_MS: AtomicU64 = AtomicU64::new(0);
+static EDIT_PROCEDURE: AtomicIsize = AtomicIsize::new(0);
+
+const PINNED: WINDOW_EX_STYLE = WINDOW_EX_STYLE(WS_EX_NOACTIVATE.0 | WS_EX_TOPMOST.0);
+
+fn is_down(key: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY) -> bool {
+    unsafe { GetKeyState(i32::from(key.0)) < 0 }
+}
 
 #[derive(Clone, Copy)]
 pub(crate) struct Field {
@@ -25,17 +41,46 @@ unsafe extern "system" fn host_procedure(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
+    match message {
+        WM_KEYDOWN
+            if wparam.0 == usize::from(VK_SPACE.0) && is_down(VK_CONTROL) && is_down(VK_SHIFT) =>
+        {
+            SUGGEST_CHORDS.fetch_add(1, Ordering::SeqCst);
+            LRESULT(0)
+        }
+        _ => unsafe { DefWindowProcW(hwnd, message, wparam, lparam) },
+    }
 }
 
 pub(crate) fn spawn_test_window(title: &str, left: i32, top: i32, edit_style: u32) -> Field {
-    spawn_window(title, left, top, move |host, instance| unsafe {
+    spawn_window(title, left, top, PINNED, move |host, instance| unsafe {
         rich_edit(host, instance, edit_style, (10, 10, 860, 130))
     })
 }
 
+pub(crate) fn spawn_active_window(title: &str, left: i32, top: i32) -> Field {
+    spawn_window(
+        title,
+        left,
+        top,
+        WS_EX_TOPMOST,
+        move |host, instance| unsafe {
+            rich_edit(
+                host,
+                instance,
+                ES_MULTILINE | ES_AUTOVSCROLL,
+                (10, 10, 860, 130),
+            )
+        },
+    )
+}
+
+pub(crate) fn spawn_key_window(title: &str, left: i32, top: i32) -> Field {
+    spawn_window(title, left, top, WS_EX_TOPMOST, |host, _| host)
+}
+
 pub(crate) fn spawn_form_window(title: &str, left: i32, top: i32) -> Field {
-    spawn_window(title, left, top, |host, instance| unsafe {
+    spawn_window(title, left, top, PINNED, |host, instance| unsafe {
         let child = |class: PCWSTR, text: PCWSTR, style: u32, (x, y, width): (i32, i32, i32)| {
             CreateWindowExW(
                 WINDOW_EX_STYLE(0),
@@ -79,7 +124,7 @@ pub(crate) fn spawn_form_window(title: &str, left: i32, top: i32) -> Field {
 
 pub(crate) fn spawn_thread_window(title: &str, left: i32, top: i32, message: &str) -> Field {
     let message = wide(message);
-    spawn_window(title, left, top, move |host, instance| unsafe {
+    spawn_window(title, left, top, PINNED, move |host, instance| unsafe {
         let thread = CreateWindowExW(
             WINDOW_EX_STYLE(0),
             w!("LISTBOX"),
@@ -139,6 +184,7 @@ fn spawn_window(
     title: &str,
     left: i32,
     top: i32,
+    ex_style: WINDOW_EX_STYLE,
     build: impl FnOnce(HWND, HINSTANCE) -> HWND + Send + 'static,
 ) -> Field {
     let (tx, rx) = channel();
@@ -156,7 +202,7 @@ fn spawn_window(
         };
         RegisterClassW(&wc);
         let host = CreateWindowExW(
-            WS_EX_NOACTIVATE | WS_EX_TOPMOST,
+            ex_style,
             class,
             PCWSTR(title.as_ptr()),
             WS_OVERLAPPEDWINDOW,
@@ -184,4 +230,42 @@ fn spawn_window(
         }
     });
     rx.recv().unwrap()
+}
+
+unsafe extern "system" fn slow_edit(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if message == WM_KEYDOWN && wparam.0 == usize::from(VK_V.0) && is_down(VK_CONTROL) {
+        std::thread::sleep(Duration::from_millis(PASTE_DELAY_MS.load(Ordering::SeqCst)));
+    }
+    let original = EDIT_PROCEDURE.load(Ordering::SeqCst);
+    unsafe {
+        CallWindowProcW(
+            std::mem::transmute::<isize, WNDPROC>(original),
+            hwnd,
+            message,
+            wparam,
+            lparam,
+        )
+    }
+}
+
+pub(crate) fn delay_paste(field: Field, milliseconds: u64) {
+    PASTE_DELAY_MS.store(milliseconds, Ordering::SeqCst);
+    let edit = HWND(field.edit as _);
+    if milliseconds > 0 {
+        let previous =
+            unsafe { SetWindowLongPtrW(edit, GWLP_WNDPROC, slow_edit as *const () as isize) };
+        EDIT_PROCEDURE.store(previous, Ordering::SeqCst);
+    } else {
+        let original = EDIT_PROCEDURE.swap(0, Ordering::SeqCst);
+        if original != 0 {
+            unsafe {
+                SetWindowLongPtrW(edit, GWLP_WNDPROC, original);
+            }
+        }
+    }
 }
