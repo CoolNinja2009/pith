@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::Win32::System::DataExchange::{
     CloseClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard,
@@ -162,3 +162,43 @@ pub(crate) fn object_format_present() -> bool {
 }
 
 const GDI_OBJECT_FORMAT: u32 = 0x300;
+
+pub(crate) fn empty_while_held(
+    hold: Duration,
+    text: &str,
+    once_open: impl FnOnce(),
+) -> Option<Duration> {
+    use windows::Win32::System::DataExchange::EmptyClipboard;
+
+    if !open_clipboard() {
+        return None;
+    }
+    once_open();
+    std::thread::sleep(hold);
+    println!("[INFO] clipboard owner before emptying: {}", owner_class());
+    let started = Instant::now();
+    unsafe {
+        let _ = EmptyClipboard();
+    }
+    let took = started.elapsed();
+    let units: Vec<u8> = text
+        .encode_utf16()
+        .chain(Some(0))
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    store(CF_UNICODETEXT.0 as u32, &units);
+    let _ = unsafe { CloseClipboard() };
+    Some(took)
+}
+
+fn owner_class() -> String {
+    use windows::Win32::System::DataExchange::GetClipboardOwner;
+    use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
+
+    let Ok(owner) = (unsafe { GetClipboardOwner() }) else {
+        return "none".into();
+    };
+    let mut name = [0u16; 64];
+    let length = unsafe { GetClassNameW(owner, &mut name) } as usize;
+    String::from_utf16_lossy(&name[..length])
+}

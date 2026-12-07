@@ -1,5 +1,6 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -10,8 +11,8 @@ use windows::Win32::Graphics::Gdi::{
     DeleteEnhMetaFile, GetEnhMetaFileBits, HENHMETAFILE, SetEnhMetaFileBits,
 };
 use windows::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData,
-    GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
+    CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData, GetClipboardOwner,
+    GetClipboardSequenceNumber, GetOpenClipboardWindow, IsClipboardFormatAvailable, OpenClipboard,
     RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::Memory::{
@@ -24,9 +25,9 @@ use windows::Win32::System::Ole::{
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_CONTROL, VK_V};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GUITHREADINFO, GetForegroundWindow,
-    GetGUIThreadInfo, GetWindowThreadProcessId, MSG, MsgWaitForMultipleObjects, PM_REMOVE,
-    PeekMessageW, PostMessageW, QS_ALLINPUT, SendMessageW, WINDOW_EX_STYLE, WM_APP,
-    WM_DESTROYCLIPBOARD, WM_PASTE, WM_RENDERFORMAT, WS_POPUP,
+    GetGUIThreadInfo, GetWindowThreadProcessId, MSG, MsgWaitForMultipleObjects, PM_QS_SENDMESSAGE,
+    PM_REMOVE, PeekMessageW, PostMessageW, QS_ALLINPUT, QS_SENDMESSAGE, SendMessageW,
+    WINDOW_EX_STYLE, WM_APP, WM_DESTROYCLIPBOARD, WM_PASTE, WM_RENDERFORMAT, WS_POPUP,
 };
 use windows::core::{PCWSTR, w};
 
@@ -45,6 +46,7 @@ const OPEN_TRIES: u32 = 100;
 const SAVE_BUDGET: usize = 64 << 20;
 const HANDLE_FORMATS: std::ops::RangeInclusive<u32> = 0x200..=0x3FF;
 const WAKE: u32 = WM_APP;
+static REFUSE_NEXT_OFFER: AtomicBool = AtomicBool::new(false);
 const OWNER_CLASS: PCWSTR = w!("PithPasteOwner");
 const PRIVACY_FORMATS: [&str; 3] = [
     "ExcludeClipboardContentFromMonitorProcessing",
@@ -71,6 +73,8 @@ fn rebuilt_by_system() -> [u32; 6] {
 struct Offer {
     window: Cell<isize>,
     bytes: RefCell<Vec<u8>>,
+    armed: Cell<bool>,
+    target: Cell<Option<u32>>,
     rendered: Cell<bool>,
     lost: Cell<bool>,
     emptying: Cell<bool>,
@@ -90,7 +94,9 @@ unsafe extern "system" fn procedure(
         WM_RENDERFORMAT => {
             OFFER.with(|offer| {
                 put(wparam.0 as u32, &offer.bytes.borrow());
-                offer.rendered.set(true);
+                if offer.armed.get() && asked_by(offer.target.get()) {
+                    offer.rendered.set(true);
+                }
             });
             LRESULT(0)
         }
@@ -106,14 +112,34 @@ unsafe extern "system" fn procedure(
     }
 }
 
+fn asked_by(target: Option<u32>) -> bool {
+    let asker = unsafe { GetOpenClipboardWindow() }
+        .ok()
+        .and_then(window_pid);
+    asker.is_none_or(|pid| target.is_none_or(|wanted| wanted == pid))
+}
+
+fn serve_sent_messages(limit: Duration) {
+    unsafe {
+        MsgWaitForMultipleObjects(None, false, limit.as_millis() as u32, QS_SENDMESSAGE);
+        let mut message = MSG::default();
+        let _ = PeekMessageW(&mut message, None, 0, 0, PM_REMOVE | PM_QS_SENDMESSAGE);
+    }
+}
+
 fn open(owner: Option<HWND>) -> bool {
     for _ in 0..OPEN_TRIES {
         if unsafe { OpenClipboard(owner) }.is_ok() {
             return true;
         }
-        std::thread::sleep(POLL);
+        serve_sent_messages(POLL);
     }
     false
+}
+
+fn ours() -> bool {
+    let window = OFFER.with(|offer| offer.window.get());
+    unsafe { GetClipboardOwner() }.is_ok_and(|owner| owner.0 as isize == window)
 }
 
 fn empty() {
@@ -199,13 +225,13 @@ fn read_all() -> Option<Vec<Piece>> {
     (seen == 0 || !pieces.is_empty()).then_some(pieces)
 }
 
-fn save() -> Option<Vec<Piece>> {
+fn save() -> Option<(Vec<Piece>, u32)> {
     if !open(None) {
         return None;
     }
-    let pieces = read_all();
+    let saved = read_all().map(|pieces| (pieces, unsafe { GetClipboardSequenceNumber() }));
     let _ = unsafe { CloseClipboard() };
-    pieces
+    saved
 }
 
 fn put(format: u32, data: &[u8]) {
@@ -258,6 +284,11 @@ fn unicode_bytes(text: &str) -> Vec<u8> {
         .collect()
 }
 
+#[doc(hidden)]
+pub fn fail_next_offer() {
+    REFUSE_NEXT_OFFER.store(true, Ordering::SeqCst);
+}
+
 pub fn copy(text: &str) -> bool {
     if !open(None) {
         return false;
@@ -271,9 +302,24 @@ pub fn copy(text: &str) -> bool {
     true
 }
 
-fn offer(text: &str, unchanged_since: Option<u32>) -> bool {
+enum Basis {
+    Sequence(u32),
+    Ownership,
+}
+
+impl Basis {
+    fn holds(&self) -> bool {
+        match self {
+            Basis::Sequence(sequence) => *sequence == unsafe { GetClipboardSequenceNumber() },
+            Basis::Ownership => ours(),
+        }
+    }
+}
+
+fn offer(text: &str, basis: Basis) -> bool {
     let window = OFFER.with(|offer| {
         *offer.bytes.borrow_mut() = unicode_bytes(text);
+        offer.armed.set(false);
         offer.rendered.set(false);
         offer.lost.set(false);
         HWND(offer.window.get() as _)
@@ -281,15 +327,15 @@ fn offer(text: &str, unchanged_since: Option<u32>) -> bool {
     if !open(Some(window)) {
         return false;
     }
-    let changed =
-        unchanged_since.is_some_and(|sequence| sequence != unsafe { GetClipboardSequenceNumber() });
-    if changed {
+    if !basis.holds() {
         let _ = unsafe { CloseClipboard() };
         return false;
     }
     empty();
-    unsafe {
-        let _ = SetClipboardData(id(CF_UNICODETEXT), None);
+    if !REFUSE_NEXT_OFFER.swap(false, Ordering::SeqCst) {
+        unsafe {
+            let _ = SetClipboardData(id(CF_UNICODETEXT), None);
+        }
     }
     mark_private();
     let delayed = unsafe { IsClipboardFormatAvailable(id(CF_UNICODETEXT)) }.is_ok();
@@ -302,15 +348,15 @@ fn restore(saved: &[Piece]) {
         log("could not give the clipboard back");
         return;
     }
+    if !ours() {
+        let _ = unsafe { CloseClipboard() };
+        return;
+    }
     empty();
     for piece in saved {
         put_piece(piece);
     }
     let _ = unsafe { CloseClipboard() };
-}
-
-fn sequence() -> u32 {
-    unsafe { GetClipboardSequenceNumber() }
 }
 
 fn rendered() -> bool {
@@ -435,6 +481,15 @@ impl Job {
         }
     }
 
+    fn target_pid(&self) -> Option<u32> {
+        match self.trigger {
+            Trigger::Chord => self
+                .target
+                .and_then(|target| window_pid(HWND(target.window as _))),
+            Trigger::Message(hwnd) => window_pid(HWND(hwnd as _)),
+        }
+    }
+
     fn aimed_at_the_same_place(&self) -> bool {
         self.target.is_none_or(|target| target == Target::current())
     }
@@ -468,23 +523,25 @@ fn deliver(job: &Job, held: &mut Option<Vec<Piece>>) -> bool {
     if !job.trigger.ready() || !job.aimed_at_the_same_place() {
         return false;
     }
-    let mut taken = None;
-    let unchanged_since = match held {
-        Some(_) => None,
-        None => {
-            let Some(pieces) = save() else {
-                return false;
-            };
-            taken = Some(pieces);
-            Some(sequence())
-        }
+    if lost() {
+        *held = None;
+    }
+    let basis = if held.is_some() {
+        Basis::Ownership
+    } else {
+        let Some((pieces, sequence)) = save() else {
+            return false;
+        };
+        *held = Some(pieces);
+        Basis::Sequence(sequence)
     };
-    if !offer(pasted, unchanged_since) {
+    if !offer(pasted, basis) {
         return false;
     }
-    if taken.is_some() {
-        *held = taken;
-    }
+    OFFER.with(|offer| {
+        offer.target.set(job.target_pid());
+        offer.armed.set(true);
+    });
     job.trigger.fire(typed);
     true
 }
@@ -493,9 +550,6 @@ fn burst(first: Job, queue: &Queue) {
     let mut held: Option<Vec<Piece>> = None;
     let mut next = Some(first);
     while let Some(job) = next {
-        if lost() {
-            held = None;
-        }
         if !deliver(&job, &mut held) {
             abandon_all(job, queue);
             break;
@@ -504,7 +558,7 @@ fn burst(first: Job, queue: &Queue) {
         pump(RESTORE_SETTLE, POLL, || has_job(queue));
         next = next_job(queue);
     }
-    if let Some(saved) = held.filter(|_| !lost()) {
+    if let Some(saved) = held {
         restore(&saved);
     }
 }
