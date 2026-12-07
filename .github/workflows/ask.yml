@@ -83,6 +83,7 @@ jobs:
           Get-Content ask-out\ask.log | Select-String -Pattern "ask:|FAIL|passed|failed"
           if ($code -ne 0) { Get-Content ask-out\ask.log -Tail 60; throw "ask e2e failed" }
       - name: Cue
+        if: ${{ !cancelled() }}
         shell: pwsh
         env:
           PITH_E2E_ONLY: cue
