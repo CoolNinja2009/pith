@@ -178,6 +178,7 @@ fn main() {
                     model_path: model.clone(),
                     threads,
                     context_tokens,
+                    runtime: config.inference_runtime,
                     idle_unload_secs,
                 })
             } else {
@@ -190,8 +191,8 @@ fn main() {
         }),
         Box::new(move |status| {
             println!("worker status: {status:?}");
-            if let Ok(text) = &status {
-                let _ = status_tx.send(text.clone());
+            if let Ok(ready) = &status {
+                let _ = status_tx.send(ready.name.clone());
             }
             ready_inbox.post(Inbound::Ready(status));
             let _ = ready_tx.send(());

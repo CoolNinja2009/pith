@@ -16,8 +16,8 @@ use memory::Mode as MemoryMode;
 use personas::Style;
 use pith_core::{
     After, AppCatalog, Completer, Completion, CompletionRequest, Config, FieldParts, FieldSnapshot,
-    ModelPreset, Nearby, Primer, Profile, RawCue, Recall, Recalled, Recent, StyleMemory,
-    Surrounding, TabAccepts, build, build_reply, estimate_tokens, reply_suggestion,
+    InferenceRuntime, ModelPreset, Nearby, Primer, Profile, RawCue, Recall, Recalled, Recent,
+    StyleMemory, Surrounding, TabAccepts, build, build_reply, estimate_tokens, reply_suggestion,
 };
 use pith_infer::{LlamaModelHandle, LlamaSession, download};
 use recall::Corpus;
@@ -146,6 +146,13 @@ fn options() -> Options {
         let config = &mut options.config;
         match key {
             "threads" => options.threads = parse(key, value),
+            "inference_runtime" => {
+                config.inference_runtime = match value {
+                    "cpu" => InferenceRuntime::Cpu,
+                    "gpu" => InferenceRuntime::Gpu,
+                    _ => panic!("inference_runtime must be cpu or gpu"),
+                }
+            }
             "min_continue" => config.min_continue_logprob = parse(key, value),
             "min_first" => config.min_first_word_logprob = parse(key, value),
             "min_word_end" => config.min_word_end_logprob = parse(key, value),
@@ -662,7 +669,9 @@ fn main() {
         return;
     }
     let started = Instant::now();
-    let handle = LlamaModelHandle::load(&options.model).expect("load");
+    let handle =
+        LlamaModelHandle::load_with_runtime(&options.model, options.config.inference_runtime)
+            .expect("load");
     let mut session = handle
         .session(options.threads, options.config.context_tokens)
         .expect("session");

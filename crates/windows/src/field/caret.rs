@@ -28,7 +28,9 @@ pub fn caret_range(element: &IUIAutomationElement) -> Result<IUIAutomationTextRa
             element.GetCurrentPatternAs::<IUIAutomationTextPattern2>(UIA_TextPattern2Id)
         {
             let mut active = BOOL(0);
-            if let Ok(range) = pattern.GetCaretRange(&mut active) {
+            if let Ok(range) = pattern.GetCaretRange(&mut active)
+                && active.as_bool()
+            {
                 return Ok(range);
             }
         }
@@ -208,18 +210,17 @@ fn keep_inside(range: &IUIAutomationTextRange, bounds: &IUIAutomationTextRange) 
 }
 
 pub fn text_around(
-    element: &IUIAutomationElement,
     caret: &IUIAutomationTextRange,
+    bounds: Option<&IUIAutomationTextRange>,
     before: i32,
     after: i32,
 ) -> Result<(String, String)> {
     unsafe {
-        let bounds = document_range(element);
         let left = caret.Clone()?;
         left.MoveEndpointByUnit(TextPatternRangeEndpoint_Start, TextUnit_Character, -before)?;
         let right = caret.Clone()?;
         right.MoveEndpointByUnit(TextPatternRangeEndpoint_End, TextUnit_Character, after)?;
-        if let Some(bounds) = &bounds {
+        if let Some(bounds) = bounds {
             keep_inside(&left, bounds);
             keep_inside(&right, bounds);
         }
@@ -253,7 +254,10 @@ fn uia_caret(
     caret: &IUIAutomationTextRange,
     bounds: Option<&IUIAutomationTextRange>,
 ) -> Option<Rect> {
-    if let Some(rect) = rects(caret).into_iter().next().filter(|r| r.height > 0) {
+    if let Some(rect) = rects(caret)
+        .into_iter()
+        .find(|r| r.height > 0 && (0..=2).contains(&r.width))
+    {
         return Some(rect);
     }
     unsafe {
@@ -384,7 +388,22 @@ pub fn caret_rect(
     caret: &IUIAutomationTextRange,
     bounds: Option<&IUIAutomationTextRange>,
     foreground: Option<HWND>,
+    trailing_edge: Option<bool>,
 ) -> Option<Rect> {
+    if let Some(rtl) = trailing_edge {
+        // Chromium can report the start of the edit for a collapsed range at the end.
+        // At the end of the line, the last character has the edge we need.
+        let last = neighbour(caret, bounds, TextPatternRangeEndpoint_Start, -1)?;
+        return rects(&last)
+            .into_iter()
+            .rev()
+            .find(|r| r.height > 0 && r.width > 0)
+            .map(|rect| Rect {
+                x: if rtl { rect.x } else { rect.x + rect.width },
+                width: 1,
+                ..rect
+            });
+    }
     let uia = uia_caret(caret, bounds);
     let system = foreground.and_then(system_caret);
     match (uia, system) {

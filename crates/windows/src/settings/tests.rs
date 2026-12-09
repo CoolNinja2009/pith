@@ -1808,6 +1808,7 @@ fn models_overview(downloaded: &[ModelPreset], stage: ModelStage) -> Overview {
             downloaded: downloaded.to_vec(),
             partial: Vec::new(),
             stage,
+            local_runtime: None,
             folder: std::path::PathBuf::new(),
         },
         ..Overview::default()
@@ -1842,6 +1843,25 @@ fn row_of<'a>(layout: &'a layout::Layout, title: &str) -> &'a layout::PlacedRow 
 }
 
 const CATALOG_DOWNLOADED: [ModelPreset; 2] = [ModelPreset::Granite4, ModelPreset::Standard];
+
+#[test]
+fn the_model_page_shows_runtime_choices_and_reports_cpu_fallback() {
+    let _ui = ui::one_window_at_a_time();
+    let config = Config {
+        inference_runtime: InferenceRuntime::Gpu,
+        ..Config::default()
+    };
+    let mut overview = models_overview(&CATALOG_DOWNLOADED, ModelStage::Ready);
+    overview.models.local_runtime = Some(InferenceRuntime::Cpu);
+    let layout = built(Page::Model, &config, &overview);
+    let row = row_of(&layout, "Run the model on");
+    assert_eq!(row.status.as_ref().unwrap().1, "Using CPU fallback");
+    for runtime in [InferenceRuntime::Cpu, InferenceRuntime::Gpu] {
+        assert!(layout.controls.iter().any(|placed| {
+            placed.item.action == action::Action::Apply(Setting::InferenceRuntime(runtime))
+        }));
+    }
+}
 
 #[test]
 fn the_model_page_has_a_row_per_catalog_entry_with_the_buttons_its_state_allows() {

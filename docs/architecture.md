@@ -41,6 +41,14 @@ cargo run --release -p pith-windows --example ui_shots
 - `dictation` runs the whole app with a WAV file instead of the microphone: it turns Dictation on, waits for the model download, posts the dictation key press to Pith's control window and checks the words that arrive in a fixture text box (word error rate, one undo step, a space after a word, nothing in a password box, the indicator hidden from capture, no audio or text on disk). The `Dictation` workflow runs it on a Windows runner, once with the network and once with the network blocked by the firewall, and builds `pith.exe` on the branch and on master to compare their sizes. It posts hotkey messages to a window of its own process, so it sends no keystrokes to other apps.
 - `ui_shots` renders the settings pages (top and end of each), the welcome window, the overlay with its source chip and the control states, light and dark, to PNGs in `target/ui-shots`. Run the `UI shots` workflow to get them as an artifact from a CI runner instead of your own desktop.
 
+### GPU inference
+
+Build with `cargo build --locked --release -p pith --features vulkan` to enable the GPU runtime for local text suggestions. The build needs Vulkan development libraries, `glslc` and SPIRV-Headers. On Windows, set `VULKAN_SDK` and use Ninja from a Visual Studio Developer PowerShell (`$env:CMAKE_GENERATOR = 'Ninja'`). Use a short `CARGO_TARGET_DIR` path if the nested shader build exceeds Windows path limits. Running the GPU build requires a Vulkan loader and a compatible graphics driver.
+
+On Windows, choose CPU or GPU in Settings → Model → Performance. Pith reloads the local model when the choice changes. The same setting is `inference_runtime` in `config.toml`. The GPU build uses the CPU if GPU initialization, model load, or initial context creation fails.
+
+To compare the runtimes with a local model, run `cargo run --locked --release -p pith-infer --features vulkan --example typing_bench -- path/to/model.gguf 4 inference_runtime=gpu`. Use `inference_runtime=cpu` for the CPU baseline.
+
 ## Roadmap
 
 - Tested support for Chrome, Edge, Slack, Teams, Outlook, Word and WhatsApp

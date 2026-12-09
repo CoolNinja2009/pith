@@ -23,6 +23,59 @@ fn spaced() -> Config {
 }
 
 #[test]
+fn tab_can_finish_the_last_suggested_word_after_space() {
+    let mut engine = Engine::new(Config::default()).with_space_recovery();
+    suggest(&mut engine, "Please sign the contr", "act by Friday");
+    let out = engine.handle(Event::Field(Some(field("Please sign the contr "))));
+    assert!(matches!(out.as_slice(), [Action::Offer { correction, .. }]
+        if correction.current() == "contr " && correction.corrected() == "contract "));
+    engine.handle(Event::Drawn(crate::Drawn::Shown(0)));
+    let out = engine.handle(Event::Accept);
+    let Action::Replace { id, .. } = out[0] else {
+        panic!("{out:?}")
+    };
+    let out = engine.handle(Event::Selected {
+        id,
+        outcome: crate::SelectOutcome::Selected {
+            field_id: 1,
+            text: "contr ".into(),
+        },
+    });
+    assert_eq!(out, [Action::Overwrite("contract ".into())]);
+}
+
+#[test]
+fn a_space_offer_is_dropped_after_typing_or_switching_fields() {
+    for next in [
+        field("Please sign the contr x"),
+        FieldSnapshot {
+            field_id: 2,
+            ..field("Please sign the contr ")
+        },
+    ] {
+        let mut engine = Engine::new(Config::default()).with_space_recovery();
+        suggest(&mut engine, "Please sign the contr", "act by Friday");
+        engine.handle(Event::Field(Some(field("Please sign the contr "))));
+        engine.handle(Event::Drawn(crate::Drawn::Shown(0)));
+        engine.handle(Event::Field(Some(next)));
+        assert!(engine.handle(Event::Accept).is_empty());
+    }
+}
+
+#[test]
+fn a_second_space_keeps_the_suggested_next_word_for_tab() {
+    let mut engine = Engine::new(Config::default()).with_space_recovery();
+    suggest(&mut engine, "Please sign the ", "contract by Friday");
+    engine.handle(Event::Field(Some(field("Please sign the  "))));
+    engine.handle(Event::Drawn(crate::Drawn::Shown(0)));
+    assert!(
+        engine
+            .handle(Event::Accept)
+            .contains(&Action::Insert("contract".into()))
+    );
+}
+
+#[test]
 fn trailing_space_only_closes_a_whole_final_word() {
     let cases = [
         ("Please sign the", " contract", Event::Accept, " contract "),

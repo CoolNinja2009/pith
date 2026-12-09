@@ -392,6 +392,14 @@ pub enum TabAccepts {
     All,
 }
 
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum InferenceRuntime {
+    #[default]
+    Cpu,
+    Gpu,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Keymap {
     pub tab_accepts: TabAccepts,
@@ -412,6 +420,7 @@ pub struct Config {
     pub model_path: Option<PathBuf>,
     pub models_dir: Option<PathBuf>,
     pub threads: usize,
+    pub inference_runtime: InferenceRuntime,
     pub context_tokens: u32,
     pub idle_unload_secs: u64,
     pub pause_on_battery_saver: bool,
@@ -478,6 +487,7 @@ impl Default for Config {
             models_dir: None,
             threads: 0,
             context_tokens: 1024,
+            inference_runtime: InferenceRuntime::Cpu,
             idle_unload_secs: 300,
             pause_on_battery_saver: true,
             debounce_ms: 120,

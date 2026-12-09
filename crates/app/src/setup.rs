@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use directories::ProjectDirs;
 use pith_core::{AppCatalog, Completion, Config, Hardware, ModelPreset, log};
-use pith_infer::{Failure, Folders, Stage, Worker, resolve_backend};
+use pith_infer::{Failure, Folders, Ready, Stage, Worker, resolve_backend};
 
 const MODEL_FLAG: &str = "--model";
 const THREADS_FLAG: &str = "--threads";
@@ -161,7 +161,7 @@ pub fn recommend(machine: Hardware) -> ModelPreset {
 
 pub enum WorkerMessage {
     Preparing(Stage),
-    Ready(Result<String, Failure>),
+    Ready(Result<Ready, Failure>),
     Done(u64, Result<Completion, String>),
 }
 
