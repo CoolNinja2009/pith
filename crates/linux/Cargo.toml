@@ -19,6 +19,13 @@ required-features = ["e2e"]
 name = "ghost"
 required-features = ["e2e"]
 
+[[example]]
+name = "keys"
+required-features = ["e2e"]
+
+[[example]]
+name = "support"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 pith-core.workspace = true
 pith-infer.workspace = true
@@ -33,6 +40,10 @@ signal-hook.workspace = true
 directories.workspace = true
 libc.workspace = true
 ksni.workspace = true
-
-[target.'cfg(target_os = "linux")'.dev-dependencies]
+serde.workspace = true
 serde_json.workspace = true
+wayland-client.workspace = true
+wayland-protocols.workspace = true
+wayland-protocols-wlr.workspace = true
+wayland-protocols-misc.workspace = true
+rustix.workspace = true
