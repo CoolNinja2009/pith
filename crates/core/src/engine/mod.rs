@@ -49,6 +49,7 @@ pub struct Engine {
     field: Option<FieldSnapshot>,
     generation: u64,
     phase: Phase,
+    space_recovery: bool,
     dismissed: Option<Dismissal>,
     crowded_at: Option<(FieldKey, String)>,
     armed: bool,
@@ -78,6 +79,7 @@ impl Engine {
             field: None,
             generation: 0,
             phase: Phase::Idle,
+            space_recovery: false,
             dismissed: None,
             crowded_at: None,
             armed: false,
@@ -98,6 +100,11 @@ impl Engine {
             notice: Notice::default(),
             recall: RefCell::default(),
         }
+    }
+
+    pub fn with_space_recovery(mut self) -> Self {
+        self.space_recovery = true;
+        self
     }
 
     pub fn counts(&self) -> Counts {

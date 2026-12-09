@@ -4,7 +4,9 @@ use super::stored::{patch, read, write_atomically};
 use super::{MAX_GHOST_OPACITY, MIN_GHOST_OPACITY};
 use crate::input::keybind::ensure_bindable;
 use crate::sources::Kind;
-use crate::{AppCatalog, Chord, Config, KeyAction, ModelPreset, TabAccepts, TriggerMode};
+use crate::{
+    AppCatalog, Chord, Config, InferenceRuntime, KeyAction, ModelPreset, TabAccepts, TriggerMode,
+};
 
 pub const IDLE_UNLOAD_CHOICES: [u64; 4] = [60, 300, 900, 0];
 
@@ -133,6 +135,7 @@ pub enum Setting {
     IdleUnload(u64),
     BatterySaver(bool),
     Threads(usize),
+    InferenceRuntime(InferenceRuntime),
     Block(String),
     Unblock(String),
     Allow(String),
@@ -216,6 +219,7 @@ impl Setting {
             Self::IdleUnload(seconds) => config.idle_unload_secs = *seconds,
             Self::BatterySaver(on) => config.pause_on_battery_saver = *on,
             Self::Threads(threads) => config.threads = *threads,
+            Self::InferenceRuntime(runtime) => config.inference_runtime = *runtime,
             Self::Block(app) => {
                 config.block_app(app);
             }
@@ -288,6 +292,7 @@ impl Config {
 
     pub fn same_backend(&self, other: &Self, recommended: ModelPreset) -> bool {
         self.backend(recommended) == other.backend(recommended)
+            && (self.remote_url.is_some() || self.inference_runtime == other.inference_runtime)
             && self.models_dir == other.models_dir
             && self.threads == other.threads
             && self.context_tokens == other.context_tokens
@@ -299,6 +304,17 @@ impl Config {
 mod tests {
     use super::*;
     use crate::Chord;
+
+    #[test]
+    fn inference_runtime_round_trips_and_changes_the_local_backend() {
+        let cpu = Config::from_toml("", &AppCatalog::EMPTY).unwrap();
+        assert_eq!(cpu.inference_runtime, InferenceRuntime::Cpu);
+        let mut gpu = cpu.clone();
+        Setting::InferenceRuntime(InferenceRuntime::Gpu).apply(&mut gpu);
+        assert!(!cpu.same_backend(&gpu, ModelPreset::Standard));
+        let saved = Config::from_toml(&gpu.to_toml(), &AppCatalog::EMPTY).unwrap();
+        assert_eq!(saved.inference_runtime, InferenceRuntime::Gpu);
+    }
 
     fn scratch(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("pith-core-{name}-{}", std::process::id()));

@@ -33,5 +33,8 @@ pub use remote::RemoteCompleter;
 pub use resolve::{Stage, resolve_backend};
 pub use update::{Release, UpdateCheck, UpdateFailure, Updater, check_for_update};
 pub use worker::{
-    Backend, DoneCallback, Prepare, ReadyCallback, Worker, avx_build_would_run, cpu_supported,
+    Backend, DoneCallback, Prepare, Ready, ReadyCallback, Worker, avx_build_would_run,
+    cpu_supported,
 };
+
+pub const VULKAN_ENABLED: bool = cfg!(feature = "vulkan");

@@ -1,9 +1,9 @@
 use std::path::Path;
 
 use pith_core::{
-    ACCURACY_CUTOFFS_PCT, Backend, IDLE_UNLOAD_CHOICES, MEASURED_THREADS, Model as Stage,
-    ModelPreset, RETRY_LABEL, Reach, SPEED_CUTOFFS_MS, Setting, Transfer, TrayCommand,
-    thread_choices,
+    ACCURACY_CUTOFFS_PCT, Backend, IDLE_UNLOAD_CHOICES, InferenceRuntime, MEASURED_THREADS,
+    Model as Stage, ModelPreset, RETRY_LABEL, Reach, SPEED_CUTOFFS_MS, Setting, Transfer,
+    TrayCommand, thread_choices,
 };
 
 use super::super::UiEvent;
@@ -244,7 +244,43 @@ fn performance_rows(model: &Model) -> Vec<Row> {
         Some(config.threads),
         Setting::Threads,
     );
-    vec![
+    let mut rows = Vec::new();
+    if config.remote_url.is_none() {
+        let runtimes = choice(
+            [
+                ("CPU".into(), InferenceRuntime::Cpu),
+                ("GPU".into(), InferenceRuntime::Gpu),
+            ],
+            Some(config.inference_runtime),
+            Setting::InferenceRuntime,
+        );
+        let models = &model.overview.models;
+        let active = match (
+            &models.stage,
+            models.local_runtime,
+            config.inference_runtime,
+        ) {
+            (Stage::Ready, Some(InferenceRuntime::Gpu), _) => "Using GPU",
+            (Stage::Ready, Some(InferenceRuntime::Cpu), InferenceRuntime::Gpu) => {
+                "Using CPU fallback"
+            }
+            (Stage::Ready, Some(InferenceRuntime::Cpu), _) => "Using CPU",
+            _ => "",
+        };
+        let row = Row::titled("Run the model on")
+            .caption(if pith_infer::VULKAN_ENABLED {
+                "Uses the CPU if the GPU can't start the model."
+            } else {
+                "GPU requires a Pith build with Vulkan support."
+            })
+            .segments(runtimes);
+        rows.push(if active.is_empty() {
+            row
+        } else {
+            row.status(active)
+        });
+    }
+    rows.extend([
         Row::titled("Free memory when idle")
             .caption("Unloads the model after it sits unused.")
             .segments(idle),
@@ -258,7 +294,8 @@ fn performance_rows(model: &Model) -> Vec<Row> {
         Row::titled("CPU threads")
             .caption("Auto picks a sensible number for this PC.")
             .segments(threads),
-    ]
+    ]);
+    rows
 }
 
 pub fn build(model: &Model, sheet: &mut Sheet) {

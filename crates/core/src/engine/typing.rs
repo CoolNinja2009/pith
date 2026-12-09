@@ -1,9 +1,14 @@
+use std::time::Instant;
+
 use unicode_segmentation::UnicodeSegmentation;
 
+use super::correction::Offer;
 use super::{Action, Engine, Phase};
 use crate::context::field::FieldKey;
 use crate::text::continue_window;
-use crate::{FieldSnapshot, SignOff, SkipReason, TriggerMode, check};
+use crate::{
+    Correction, FieldSnapshot, SignOff, SkipReason, TriggerMode, check, next_word, split_partial,
+};
 
 fn is_grapheme_boundary(text: &str, index: usize) -> bool {
     index == text.len() || text.grapheme_indices(true).any(|(start, _)| start == index)
@@ -100,6 +105,12 @@ impl Engine {
                 }
                 return;
             }
+            if same_field && let Some(offer) = self.word_before_space(previous, &field) {
+                self.field = Some(field);
+                self.phase = Phase::Offering(offer);
+                self.show_current(out);
+                return;
+            }
             if same_field && previous.before != field.before && self.was_readable() {
                 ignored = self.unengaged_app();
             }
@@ -184,7 +195,50 @@ impl Engine {
         if typed.is_empty() || previous.after != field.after {
             return None;
         }
+        if self.space_recovery
+            && self.armed
+            && typed == " "
+            && previous.before.ends_with(' ')
+            && !previous.before.ends_with("  ")
+            && suggestion.starts_with(char::is_alphabetic)
+        {
+            return Some(next_word(suggestion).to_string());
+        }
         let rest = suggestion.strip_prefix(typed)?;
         is_grapheme_boundary(suggestion, typed.len()).then(|| rest.to_string())
+    }
+
+    fn word_before_space(&self, previous: &FieldSnapshot, field: &FieldSnapshot) -> Option<Offer> {
+        let Phase::Showing(shown) = &self.phase else {
+            return None;
+        };
+        if !self.space_recovery
+            || !self.armed
+            || !shown.counted
+            || shown.reply
+            || field.after != previous.after
+            || field.before.strip_prefix(&previous.before) != Some(" ")
+            || shown.text.starts_with(char::is_whitespace)
+        {
+            return None;
+        }
+        let word = split_partial(&previous.before).1.trim_start();
+        let ending = next_word(&shown.text).trim_end();
+        if word.is_empty()
+            || !crate::style::spaces_words(word)
+            || !ending.starts_with(char::is_alphabetic)
+        {
+            return None;
+        }
+        Some(Offer {
+            correction: Correction {
+                word: word.to_string(),
+                replacement: format!("{word}{ending}"),
+                boundary: " ".into(),
+                cue: shown.source.clone(),
+            },
+            shown_at: shown.shown_at.unwrap_or_else(Instant::now),
+            from_completion: true,
+        })
     }
 }

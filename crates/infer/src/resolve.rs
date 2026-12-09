@@ -63,6 +63,7 @@ pub fn resolve_backend(
     Ok(Backend::Local {
         model_path,
         threads: config.resolved_threads(available_cores()),
+        runtime: config.inference_runtime,
         context_tokens: config.context_tokens,
         idle_unload_secs: config.idle_unload_secs,
     })
