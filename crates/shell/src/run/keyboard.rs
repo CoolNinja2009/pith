@@ -3,8 +3,8 @@ use std::time::{Duration, Instant};
 use pith_core::{Binding, Chord, KeyAction, Keymap, Keys, PressQueue, log};
 
 use super::App;
-use crate::shared::Held;
-use crate::x11::{Grabs, Stroke, Verdict};
+use crate::held::Held;
+use crate::input::{Capture, Stroke, Verdict};
 
 const KEY_DEADLINE: Duration = Duration::from_millis(150);
 pub(super) const HOLD_LIMIT: Duration = Duration::from_millis(600);
@@ -14,8 +14,8 @@ const KEY_POLL_CAP: Duration = Duration::from_millis(1500);
 type Press = pith_core::Press<Stroke>;
 
 pub(super) struct Keyboard {
-    pub(super) keys: Keys<Grabs>,
-    grabs: Grabs,
+    pub(super) keys: Keys<Capture>,
+    grabs: Capture,
     held: Held,
     queue: PressQueue<Stroke>,
     pressed: Option<(Stroke, Instant)>,
@@ -23,7 +23,7 @@ pub(super) struct Keyboard {
 }
 
 impl Keyboard {
-    pub(super) fn new(keymap: &Keymap, grabs: Grabs, held: Held) -> Self {
+    pub(super) fn new(keymap: &Keymap, grabs: Capture, held: Held) -> Self {
         let mut keys = Keys::new(keymap, grabs.clone());
         keys.set_toggle(true);
         Self {
@@ -46,9 +46,9 @@ impl Keyboard {
         self.queue.serves(served)
     }
 
-    fn release(&self, verdict: Verdict, time: u32) {
+    fn release(&self, verdict: Verdict, stroke: Stroke) {
         self.held.end();
-        self.grabs.release(verdict, time);
+        self.grabs.release(verdict, stroke);
     }
 
     fn hold(&mut self, stroke: Stroke) {
@@ -58,7 +58,7 @@ impl Keyboard {
 
     pub(super) fn let_go(&mut self) {
         if let Some(stroke) = self.holding.take() {
-            self.release(Verdict::Consume, stroke.time);
+            self.release(Verdict::Consume, stroke);
         }
     }
 
@@ -93,7 +93,7 @@ impl App {
             .resolve(stroke)
             .and_then(|id| self.keyboard.keys.binding(id));
         let Some(Binding { action, chord }) = binding else {
-            self.keyboard.release(Verdict::Replay, stroke.time);
+            self.keyboard.release(Verdict::Replay, stroke);
             return;
         };
         match action {
@@ -116,12 +116,12 @@ impl App {
             origin: stroke,
         };
         if self.keyboard.queue.passes_through(&press, &self.engine) {
-            self.keyboard.release(Verdict::Replay, stroke.time);
+            self.keyboard.release(Verdict::Replay, stroke);
             return;
         }
         let read = self.keyboard.queue.push(press);
         self.timers.start_key_deadline(KEY_DEADLINE);
-        self.reader.request(read);
+        self.fields.request(read);
     }
 
     fn consume_once(&mut self, stroke: Stroke) {
@@ -147,7 +147,7 @@ impl App {
                     self.keyboard.let_go();
                 }
             } else {
-                self.keyboard.release(Verdict::Replay, press.origin.time);
+                self.keyboard.release(Verdict::Replay, press.origin);
             }
         }
     }
@@ -171,7 +171,7 @@ impl App {
     pub(super) fn fail_open(&mut self) {
         self.keyboard.let_go();
         for press in self.keyboard.queue.take() {
-            self.keyboard.release(Verdict::Replay, press.origin.time);
+            self.keyboard.release(Verdict::Replay, press.origin);
         }
     }
 }
