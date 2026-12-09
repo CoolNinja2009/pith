@@ -106,7 +106,7 @@ Or use [`pith_amd64.deb`](https://github.com/kunalgoesbyken/pith/releases/latest
 
 Linux support is experimental and X11 only. Pith will not start in a Wayland session, and Wayland is the default on GNOME, Ubuntu 26.04 and Fedora. Pick an X11 session at login if your desktop still offers one. See [docs/linux.md](docs/linux.md).
 
-Pith needs a CPU with AVX2 (most PCs since 2015).
+Pith needs a CPU with AVX2 (most PCs since 2015). On an older Windows PC with AVX but no AVX2, such as a Core i7-2600K, install with `pith-setup.exe`: Pith notices the CPU, switches itself to a build made for it, which is slower, and keeps it updated.
 
 ## Settings
 

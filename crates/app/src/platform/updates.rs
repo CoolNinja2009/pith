@@ -2,18 +2,22 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use pith_core::log;
-use pith_infer::{Release, UpdateCheck, UpdateFailure, Updater};
+use pith_infer::{Release, UpdateCheck, UpdateFailure, Updater, avx_build_would_run};
 use pith_windows::{BACKGROUND_FLAG, forget_start_with_windows_under};
 use url::Url;
 use velopack::locator::{LocationContext, auto_locate_app_manifest};
 use velopack::sources::GithubSource;
-use velopack::{Error, UpdateCheck as Found, UpdateInfo, UpdateManager, VelopackApp};
+use velopack::{
+    Error, UpdateCheck as Found, UpdateInfo, UpdateManager, UpdateOptions, VelopackApp,
+};
 
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 const _: () = assert!(
     !REPOSITORY.is_empty(),
     "set repository.workspace = true in crates/app/Cargo.toml"
 );
+
+const AVX_CHANNEL: &str = "win-avx";
 
 static RESTARTED: AtomicBool = AtomicBool::new(false);
 
@@ -98,6 +102,39 @@ impl Installed {
             Err(error) => failed(&error),
         }
     }
+}
+
+pub fn switch_to_avx_build() {
+    if !avx_build_would_run() {
+        return;
+    }
+    std::thread::spawn(|| {
+        let Some(source) = source(REPOSITORY) else {
+            return;
+        };
+        let options = UpdateOptions {
+            ExplicitChannel: Some(AVX_CHANNEL.to_string()),
+            AllowVersionDowngrade: true,
+            ..Default::default()
+        };
+        let Ok(manager) = UpdateManager::new(source, Some(options), None) else {
+            return;
+        };
+        log("this CPU lacks AVX2, switching to the build for it");
+        let update = match manager.check_for_updates() {
+            Ok(Found::UpdateAvailable(update)) => update,
+            Ok(_) => return log("no build for this CPU was found"),
+            Err(error) => return log(&format!("build for this CPU not found: {error}")),
+        };
+        if let Err(error) = manager.download_updates(&update, None) {
+            return log(&format!("build for this CPU not downloaded: {error}"));
+        }
+        if let Err(error) =
+            manager.apply_updates_and_restart_with_args(&*update, restart_args(std::env::args()))
+        {
+            log(&format!("build for this CPU not applied: {error}"));
+        }
+    });
 }
 
 impl Updater for Installed {

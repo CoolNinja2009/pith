@@ -32,4 +32,6 @@ pub use models::{
 pub use remote::RemoteCompleter;
 pub use resolve::{Stage, resolve_backend};
 pub use update::{Release, UpdateCheck, UpdateFailure, Updater, check_for_update};
-pub use worker::{Backend, DoneCallback, Prepare, ReadyCallback, Worker, cpu_supported};
+pub use worker::{
+    Backend, DoneCallback, Prepare, ReadyCallback, Worker, avx_build_would_run, cpu_supported,
+};

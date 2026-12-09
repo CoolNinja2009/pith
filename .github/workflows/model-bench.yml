@@ -5,6 +5,19 @@ permissions:
 
 on:
   workflow_dispatch:
+    inputs:
+      avx_only:
+        description: Build llama.cpp for CPUs with AVX but no AVX2, FMA or F16C
+        type: boolean
+        default: false
+      sde:
+        description: Also run one sample on an emulated Sandy Bridge CPU (Intel SDE)
+        type: boolean
+        default: false
+      models:
+        description: Model ids separated by spaces, empty for every model
+        type: string
+        default: ''
 
 env:
   CARGO_TERM_COLOR: always
@@ -30,16 +43,39 @@ jobs:
         with:
           path: ${{ runner.temp }}\pith-bench-models
           key: bench-models-${{ hashFiles('crates/core/src/config/catalog.rs') }}
+      - name: Build llama.cpp for AVX-only CPUs
+        if: inputs.avx_only
+        shell: pwsh
+        run: |
+          foreach ($flag in 'GGML_AVX2', 'GGML_FMA', 'GGML_F16C', 'GGML_BMI2') { "$flag=OFF" >> $env:GITHUB_ENV }
       - name: Build the bench
         run: cargo build --locked --release -p pith-infer --example typing_bench
+      - uses: petarpetrovt/setup-sde@6d2773bc0ef3005fd52e0ae0bb91782321793aec # v6.0
+        if: inputs.sde
+        with:
+          environmentVariableName: SDE_PATH
+          sdeVersion: 10.13.1
+      - name: Run one sample on an emulated Sandy Bridge CPU (AVX, no AVX2, FMA or F16C)
+        if: inputs.sde
+        shell: pwsh
+        run: |
+          $bench = (Resolve-Path ".\target\release\examples\typing_bench.exe").Path
+          & "$env:SDE_PATH\sde.exe" -snb -- $bench granite4-350m "models=$env:RUNNER_TEMP\pith-bench-models" only=slack *> sde.txt
+          $code = $LASTEXITCODE
+          Get-Content sde.txt -Tail 15
+          if ($code -ne 0) { throw "typing_bench failed under SDE -snb with exit code $code" }
+          if (-not (Select-String -Path sde.txt -Pattern "^TOTAL " -Quiet)) { throw "no TOTAL row under SDE -snb" }
       - name: Run every model
         shell: pwsh
+        env:
+          MODELS: ${{ inputs.models }}
         run: |
           $bench = ".\target\release\examples\typing_bench.exe"
           New-Item -ItemType Directory $env:OUT | Out-Null
           "| model | load | TOTAL row |" >> $env:GITHUB_STEP_SUMMARY
           "|---|---|---|" >> $env:GITHUB_STEP_SUMMARY
-          foreach ($id in & $bench catalog) {
+          $ids = if ($env:MODELS) { $env:MODELS -split ' ' } else { & $bench catalog }
+          foreach ($id in $ids) {
             $log = "$env:OUT\$id.txt"
             & $bench $id "models=$env:RUNNER_TEMP\pith-bench-models" *> $log
             if ($LASTEXITCODE -ne 0) { Get-Content $log -Tail 20; throw "$id failed" }
