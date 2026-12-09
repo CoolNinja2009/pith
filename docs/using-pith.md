@@ -41,6 +41,8 @@ Tab can clash with other tools that suggest text: Word and Outlook text predicti
 
 ## Keeping a suggestion
 
+On Windows, if you press Space while Pith is showing the end of a word, it offers the completed word in a pill. Tab finishes the word and keeps the space after it. Keep typing, move the caret, or press Esc to dismiss it.
+
 Tab keeps a phrase: the suggestion up to the next comma, semicolon, colon, full stop, question mark or exclamation mark, or the end of the suggestion when it has none. What is left stays in grey, so another Tab keeps the next phrase. Shift+Tab and Ctrl+Right keep one word, and Esc hides the suggestion. `tab_accepts = "all"`, or Tab keeps in Settings, General, makes Tab keep everything instead.
 
 - A phrase is cut with Unicode rules, not a word list: the marks are the characters Unicode calls terminal punctuation, in any script (`,` `;` `:` `.` `?` `!` `…`, `、` `。` `，` `।` and more). A phrase always holds at least one whole word and never ends inside one.

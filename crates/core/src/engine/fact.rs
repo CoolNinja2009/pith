@@ -79,6 +79,7 @@ impl Engine {
         self.phase = Phase::Offering(Offer {
             correction,
             shown_at: Instant::now(),
+            from_completion: false,
         });
         self.show_current(out);
     }

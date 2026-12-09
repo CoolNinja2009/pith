@@ -14,6 +14,7 @@ const MAX_REPLACE_WAIT_MS: u64 = 3_000;
 pub(super) struct Offer {
     pub(super) correction: Correction,
     pub(super) shown_at: Instant,
+    pub(super) from_completion: bool,
 }
 
 impl Engine {
@@ -26,7 +27,9 @@ impl Engine {
     }
 
     pub(super) fn decline_offer(&mut self, lasting: bool) {
-        if let Phase::Offering(offer) = &self.phase {
+        if let Phase::Offering(offer) = &self.phase
+            && !offer.from_completion
+        {
             let app = self.field.as_ref().map_or("", |field| field.app.as_str());
             self.declined
                 .insert(&offer.correction.decline_key(), app, lasting);
@@ -43,6 +46,7 @@ impl Engine {
         self.phase = Phase::Offering(Offer {
             correction,
             shown_at: Instant::now(),
+            from_completion: false,
         });
         self.show_current(out);
     }

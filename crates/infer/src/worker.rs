@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
-use pith_core::{Completer, Completion, CompletionRequest, Config};
+use pith_core::{Completer, Completion, CompletionRequest, Config, InferenceRuntime};
 
 use crate::{Failure, RemoteCompleter};
 
@@ -12,6 +12,7 @@ pub enum Backend {
     Local {
         model_path: PathBuf,
         threads: usize,
+        runtime: InferenceRuntime,
         context_tokens: u32,
         idle_unload_secs: u64,
     },
@@ -22,8 +23,14 @@ pub enum Backend {
 }
 
 pub type DoneCallback = Box<dyn Fn(u64, Result<Completion, String>) + Send>;
-pub type ReadyCallback = Box<dyn Fn(Result<String, Failure>) + Send>;
+pub type ReadyCallback = Box<dyn Fn(Result<Ready, Failure>) + Send>;
 pub type Prepare = Box<dyn Fn(&Config, &dyn Fn() -> bool) -> Result<Backend, Failure> + Send>;
+
+#[derive(Debug)]
+pub struct Ready {
+    pub name: String,
+    pub local_runtime: Option<InferenceRuntime>,
+}
 
 const RETRY_AFTER: Duration = Duration::from_secs(30);
 
@@ -287,7 +294,10 @@ fn run(
 ) -> Result<Option<Reload>, Failure> {
     match backend {
         Backend::Remote { url, model } => {
-            on_ready(Ok("remote server".into()));
+            on_ready(Ok(Ready {
+                name: "remote server".into(),
+                local_runtime: None,
+            }));
             let mut completer = RemoteCompleter::new(&url, model);
             loop {
                 match serve(&mut completer, rx, latest, on_done, None, pending.take()) {
@@ -300,6 +310,7 @@ fn run(
         Backend::Local {
             model_path,
             threads,
+            runtime,
             context_tokens,
             idle_unload_secs,
         } => {
@@ -308,17 +319,48 @@ fn run(
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_default();
             let idle = (idle_unload_secs > 0).then(|| Duration::from_secs(idle_unload_secs));
+            let mut active_runtime = runtime;
             loop {
-                let handle = crate::LlamaModelHandle::load(&model_path)?;
-                let mut session = handle.session(threads, context_tokens)?;
-                on_ready(Ok(name.clone()));
-                match serve(&mut session, rx, latest, on_done, idle, pending.take()) {
+                let mut serve_local = |active| -> Result<Exit, String> {
+                    let handle = crate::LlamaModelHandle::load_with_runtime(&model_path, active)?;
+                    let mut session = handle.session(threads, context_tokens)?;
+                    let runtime_name = match active {
+                        InferenceRuntime::Cpu if runtime == InferenceRuntime::Gpu => "CPU fallback",
+                        InferenceRuntime::Cpu => "CPU",
+                        InferenceRuntime::Gpu => "GPU",
+                    };
+                    on_ready(Ok(Ready {
+                        name: format!("{name}, {runtime_name}"),
+                        local_runtime: Some(active),
+                    }));
+                    Ok(serve(
+                        &mut session,
+                        rx,
+                        latest,
+                        on_done,
+                        idle,
+                        pending.take(),
+                    ))
+                };
+                let exit = match serve_local(active_runtime) {
+                    Err(gpu_error) if active_runtime == InferenceRuntime::Gpu => {
+                        pith_core::log(&format!(
+                            "GPU inference could not start: {gpu_error}; trying CPU"
+                        ));
+                        active_runtime = InferenceRuntime::Cpu;
+                        serve_local(active_runtime)
+                            .map_err(|cpu_error| format!("GPU: {gpu_error}. CPU: {cpu_error}"))?
+                    }
+                    result => result?,
+                };
+                match exit {
                     Exit::Unload => {}
                     exit => return Ok(exit.reload()),
                 }
-                drop(session);
-                drop(handle);
-                on_ready(Ok(format!("{name}, unloaded")));
+                on_ready(Ok(Ready {
+                    name: format!("{name}, unloaded"),
+                    local_runtime: None,
+                }));
                 match next_job(rx) {
                     Ok(job) => *pending = Some(job),
                     Err(exit) => return Ok(exit.reload()),

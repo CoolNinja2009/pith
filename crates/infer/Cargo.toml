@@ -12,6 +12,7 @@ workspace = true
 [features]
 default = ["llama"]
 llama = ["dep:llama-cpp-2"]
+vulkan = ["llama", "llama-cpp-2/vulkan"]
 
 [dependencies]
 pith-core.workspace = true

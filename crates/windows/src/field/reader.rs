@@ -1,18 +1,19 @@
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use pith_core::{
     AFTER_CHARS, Config, FieldParts, FieldSnapshot, NearbyCache, SelectOutcome, Surrounding,
-    is_private_title, is_redacted, only_closers_after, place,
+    is_private_title, is_redacted, is_rtl, only_closers_after, place,
 };
 use windows::Win32::Foundation::{E_FAIL, HWND};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
 };
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationElement,
+    CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationElement, IUIAutomationTextRange,
+    UIA_EditControlTypeId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, GetForegroundWindow};
 use windows::core::{Interface, Result};
@@ -64,8 +65,49 @@ pub enum Poke {
 
 pub type SnapshotCallback = Box<dyn Fn(Option<FieldSnapshot>, Option<u64>) + Send>;
 
+#[derive(Clone)]
+pub struct Changes {
+    pokes: Sender<Poke>,
+    pending: Arc<AtomicBool>,
+}
+
+impl Changes {
+    pub fn changed(&self) {
+        let _ = self.pokes.send(Poke::Changed);
+    }
+
+    pub fn activity(&self) {
+        if !self.pending.swap(true, Ordering::AcqRel) {
+            let _ = self.pokes.send(Poke::Activity);
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn change_notifications_coalesce_without_losing_key_requests() {
+    let (pokes, rx) = channel();
+    let changes = Changes {
+        pokes: pokes.clone(),
+        pending: Arc::new(AtomicBool::new(false)),
+    };
+    for _ in 0..100 {
+        changes.activity();
+    }
+    changes.changed();
+    pokes.send(Poke::Key(4)).unwrap();
+    assert!(matches!(rx.try_recv(), Ok(Poke::Activity)));
+    assert!(matches!(rx.try_recv(), Ok(Poke::Changed)));
+    assert!(matches!(rx.try_recv(), Ok(Poke::Key(4))));
+    assert!(rx.try_recv().is_err());
+    changes.pending.store(false, Ordering::Release);
+    changes.activity();
+    assert!(matches!(rx.try_recv(), Ok(Poke::Activity)));
+}
+
 pub struct Reader {
     pokes: Sender<Poke>,
+    changes: Changes,
     config: Arc<Mutex<Config>>,
 }
 
@@ -81,13 +123,22 @@ impl Reader {
         on_snapshot: SnapshotCallback,
     ) -> Self {
         let (pokes, rx) = channel();
+        let pending = Arc::new(AtomicBool::new(false));
+        let changes = Changes {
+            pokes: pokes.clone(),
+            pending: pending.clone(),
+        };
         let config = Arc::new(Mutex::new(config));
         let shared = config.clone();
         std::thread::Builder::new()
             .name("pith-uia".into())
-            .spawn(move || serve(source, &shared, &faults, rx, on_snapshot))
+            .spawn(move || serve(source, &shared, &faults, &pending, rx, on_snapshot))
             .expect("spawn uia thread");
-        Self { pokes, config }
+        Self {
+            pokes,
+            changes,
+            config,
+        }
     }
 
     pub fn set_config(&self, config: &Config) {
@@ -98,7 +149,7 @@ impl Reader {
     }
 
     pub fn poke(&self) {
-        let _ = self.pokes.send(Poke::Changed);
+        self.changes.changed();
     }
 
     pub fn request(&self, id: u64) {
@@ -113,8 +164,8 @@ impl Reader {
         let _ = self.pokes.send(Poke::Collapse(field_id, text));
     }
 
-    pub fn sender(&self) -> Sender<Poke> {
-        self.pokes.clone()
+    pub fn changes(&self) -> Changes {
+        self.changes.clone()
     }
 }
 
@@ -135,6 +186,7 @@ fn serve(
     source: Source,
     config: &Mutex<Config>,
     faults: &Faults,
+    pending: &AtomicBool,
     rx: Receiver<Poke>,
     on_snapshot: SnapshotCallback,
 ) {
@@ -150,10 +202,14 @@ fn serve(
     while let Ok(request) = rx.recv() {
         let mut served = None;
         let mut wanted = false;
+        let mut activity = false;
         for poke in std::iter::once(request).chain(rx.try_iter()) {
             match poke {
                 Poke::Changed => wanted = true,
-                Poke::Activity => wanted |= last.is_some(),
+                Poke::Activity => {
+                    activity = true;
+                    wanted |= last.is_some();
+                }
                 Poke::Key(id) => {
                     served = served.max(Some(id));
                     wanted = true;
@@ -167,6 +223,9 @@ fn serve(
                     wanted = true;
                 }
             }
+        }
+        if activity {
+            pending.store(false, Ordering::Release);
         }
         if !wanted {
             continue;
@@ -240,10 +299,48 @@ fn target(automation: &IUIAutomation, source: Source) -> Result<Target> {
     }
 }
 
+fn text_target(
+    automation: &IUIAutomation,
+    source: Source,
+    mut target: Target,
+) -> Result<Option<(Target, IUIAutomationTextRange)>> {
+    if let Ok(caret) = caret_range(&target.element) {
+        return Ok(Some((target, caret)));
+    }
+    if !matches!(source, Source::Focused) {
+        return Ok(None);
+    }
+    unsafe {
+        let pid = target.element.CurrentProcessId()?;
+        let walker = automation.RawViewWalker()?;
+        for _ in 0..3 {
+            if target.element.CurrentIsPassword()?.as_bool() {
+                break;
+            }
+            let Ok(parent) = walker.GetParentElement(&target.element) else {
+                break;
+            };
+            if parent.CurrentProcessId()? != pid {
+                break;
+            }
+            target.element = parent;
+            if target.element.CurrentControlType()? == UIA_EditControlTypeId {
+                if !target.element.CurrentIsPassword()?.as_bool()
+                    && let Ok(caret) = caret_range(&target.element)
+                {
+                    return Ok(Some((target, caret)));
+                }
+                break;
+            }
+        }
+    }
+    Ok(None)
+}
+
 fn field_target(automation: &IUIAutomation, source: Source, field_id: u64) -> Option<Target> {
-    target(automation, source)
-        .ok()
-        .filter(|target| runtime_id(&target.element) == field_id)
+    let target = target(automation, source).ok()?;
+    let (target, _) = text_target(automation, source, target).ok()??;
+    (runtime_id(&target.element) == field_id).then_some(target)
 }
 
 fn select(automation: &IUIAutomation, source: Source, selection: Selection) {
@@ -273,32 +370,38 @@ fn read(
     nearby: &mut NearbyCache,
 ) -> Result<Option<FieldSnapshot>> {
     unsafe {
-        let Target {
-            element,
-            root,
-            foreground,
-        } = target(automation, source)?;
-        let pid = element.CurrentProcessId()? as u32;
+        let focused = target(automation, source)?;
+        let pid = focused.element.CurrentProcessId()? as u32;
         if matches!(source, Source::Focused)
             && pid == own_pid
-            && !element
+            && !focused
+                .element
                 .CurrentNativeWindowHandle()
                 .is_ok_and(is_readable_own_field)
         {
             return Ok(None);
         }
-        let owner = window_pid(root).unwrap_or(pid);
-        if is_elevated(pid) || is_elevated(owner) {
+        let owner = window_pid(focused.root).unwrap_or(pid);
+        if is_elevated(pid) || (owner != pid && is_elevated(owner)) {
             return Ok(None);
         }
+        let Some((
+            Target {
+                element,
+                root,
+                foreground,
+            },
+            caret,
+        )) = text_target(automation, source, focused)?
+        else {
+            return Ok(None);
+        };
         let app = process_name(owner);
         let is_password = element
             .CurrentIsPassword()
             .map(|b| b.as_bool())
             .unwrap_or(true);
-        let Ok(caret) = caret_range(&element) else {
-            return Ok(None);
-        };
+        let field_id = runtime_id(&element);
         let bounds = document_range(&element);
         let redacted = is_redacted(config, app.as_deref(), is_password);
         let surrounding = if redacted {
@@ -306,8 +409,8 @@ fn read(
         } else {
             let lookback = config.lookback_chars();
             let (before, after) = text_around(
-                &element,
                 &caret,
+                bounds.as_ref(),
                 i32::try_from(lookback).unwrap_or(i32::MAX),
                 i32::try_from(AFTER_CHARS).unwrap_or(i32::MAX),
             )?;
@@ -331,12 +434,23 @@ fn read(
             let before_empty = surrounding
                 .as_ref()
                 .is_none_or(|text| text.before.trim().is_empty());
-            let key = (runtime_id(&element), title.clone());
+            let key = (field_id, title.clone());
             nearby
                 .fresh(&key, before_empty)
                 .unwrap_or_else(|| nearby.store(key, nearby::read(automation, &element, root)))
         };
-        let caret_area = caret_rect(&caret, bounds.as_ref(), foreground);
+        let trailing_edge = surrounding
+            .as_ref()
+            .filter(|text| {
+                text.after.is_empty()
+                    && app
+                        .as_deref()
+                        .is_some_and(|name| crate::apps::APPS.same_app(name, "brave"))
+            })
+            .and_then(|text| text.before.rsplit(['\r', '\n']).next())
+            .filter(|line| !line.trim().is_empty())
+            .map(is_rtl);
+        let caret_area = caret_rect(&caret, bounds.as_ref(), foreground, trailing_edge);
         let style = font(
             &caret,
             bounds.as_ref(),
@@ -346,7 +460,7 @@ fn read(
         Ok(Some(FieldSnapshot::from_parts(
             config,
             FieldParts {
-                field_id: runtime_id(&element),
+                field_id,
                 app,
                 window_title: title,
                 surrounding,

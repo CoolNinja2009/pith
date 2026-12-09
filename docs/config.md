@@ -10,6 +10,7 @@ Every setting lives in `%APPDATA%\Pith\config\config.toml`, or in `config.toml` 
 | `models_dir` | none | the folder the built-in models are downloaded to and read from. An absolute path is used as it is; a relative path is relative to the folder that holds `config.toml`; an empty value means none, which is the `models` folder inside Pith's data folder. Settings, Model, Models folder, Change sets it. Changing it does not move the models already downloaded, and a folder that does not exist yet is created by the next download. Delete model and data does not remove a folder you chose. Ignored while `model_path` or `remote_url` is set |
 | `threads` | 0 | 0 = half the logical cores, at most 4 |
 | `context_tokens` | 1024 | model context; at most 16384 and at least `max_tokens` + 64 |
+| `inference_runtime` | `"cpu"` | `"cpu"` or `"gpu"` for local text suggestions. On Windows, choose it in Settings → Model → Performance. GPU uses Vulkan and falls back to CPU if it cannot start. On Linux, edit this setting in `config.toml` and restart Pith. |
 | `context_chars` | 1200 | characters before the caret used as the prompt |
 | `min_context_chars` | 12 | characters of text before the caret needed before suggesting automatically |
 | `debounce_ms` | 120 | pause before asking the model |

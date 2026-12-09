@@ -19,8 +19,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use pith_core::{
-    Config, Counts, ForegroundApp, HISTORY_DAYS, MemoryKind, Model as ModelStage, ModelPreset,
-    Pause, Setting, SourceKind, Transfer, TrayCommand,
+    Config, Counts, ForegroundApp, HISTORY_DAYS, InferenceRuntime, MemoryKind, Model as ModelStage,
+    ModelPreset, Pause, Setting, SourceKind, Transfer, TrayCommand,
 };
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -111,6 +111,7 @@ pub struct ModelsView {
     pub downloaded: Vec<ModelPreset>,
     pub partial: Vec<ModelPreset>,
     pub stage: ModelStage,
+    pub local_runtime: Option<InferenceRuntime>,
     pub folder: PathBuf,
 }
 
@@ -120,6 +121,7 @@ impl Default for ModelsView {
             downloaded: Vec::new(),
             partial: Vec::new(),
             stage: ModelStage::Loading,
+            local_runtime: None,
             folder: PathBuf::new(),
         }
     }

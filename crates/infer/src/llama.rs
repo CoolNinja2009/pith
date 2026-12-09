@@ -8,9 +8,10 @@ use llama_cpp_2::llama_batch::LlamaBatch;
 use llama_cpp_2::model::LlamaModel;
 use llama_cpp_2::model::params::LlamaModelParams;
 use llama_cpp_2::token::LlamaToken;
+use llama_cpp_2::{LlamaBackendDeviceType, list_llama_ggml_backend_devices};
 use pith_core::{
-    Completer, Completion, CompletionRequest, LINE_BREAKS, SentenceEnd, StopReason,
-    average_logprob, exceeds_words, sentence_end,
+    Completer, Completion, CompletionRequest, InferenceRuntime, LINE_BREAKS, SentenceEnd,
+    StopReason, average_logprob, exceeds_words, sentence_end,
 };
 
 use crate::sampling::{FirstWord, log_sum_exp, reusable_prefix, valid_utf8_prefix};
@@ -29,14 +30,46 @@ pub struct LlamaModelHandle {
 
 impl LlamaModelHandle {
     pub fn load(path: &Path) -> Result<Self, String> {
+        Self::load_with_runtime(path, InferenceRuntime::Cpu)
+    }
+
+    pub fn load_with_runtime(path: &Path, runtime: InferenceRuntime) -> Result<Self, String> {
+        if runtime == InferenceRuntime::Gpu && !crate::VULKAN_ENABLED {
+            return Err("this build does not include Vulkan support".into());
+        }
         let mut backend = LlamaBackend::init().map_err(|e| e.to_string())?;
         backend.void_logs();
-        let model = LlamaModel::load_from_file(
-            &backend,
-            path,
-            &LlamaModelParams::default().with_use_mmap(false),
-        )
+        let params = LlamaModelParams::default().with_use_mmap(false);
+        let params = match runtime {
+            InferenceRuntime::Cpu => params.with_n_gpu_layers(0).with_devices(&[]),
+            InferenceRuntime::Gpu => {
+                let device = list_llama_ggml_backend_devices()
+                    .into_iter()
+                    .filter(|device| {
+                        matches!(
+                            device.device_type,
+                            LlamaBackendDeviceType::Gpu | LlamaBackendDeviceType::IntegratedGpu
+                        )
+                    })
+                    .max_by_key(|device| {
+                        (
+                            device.device_type == LlamaBackendDeviceType::Gpu,
+                            device.memory_free,
+                        )
+                    })
+                    .ok_or("no supported Vulkan GPU was found")?;
+                pith_core::log(&format!(
+                    "loading on {} ({})",
+                    device.description, device.name
+                ));
+                params
+                    .with_n_gpu_layers(u32::MAX)
+                    .with_devices(&[device.index])
+            }
+        }
         .map_err(|e| e.to_string())?;
+        let model =
+            LlamaModel::load_from_file(&backend, path, &params).map_err(|e| e.to_string())?;
         let vocab = model.vocab();
         let mut pieces = Vec::new();
         let mut blocked = Vec::new();

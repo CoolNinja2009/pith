@@ -1,6 +1,6 @@
 use pith_core::{
-    Config, Counts, KeyAction, MODEL_READY_NOTICE, Preferences, Standing, TrayView, log,
-    model_failed_notice,
+    Config, Counts, InferenceRuntime, KeyAction, MODEL_READY_NOTICE, Preferences, Standing,
+    TrayView, log, model_failed_notice,
 };
 use pith_infer::{Folders, downloaded, partly_downloaded};
 use windows::Win32::Foundation::HWND;
@@ -27,6 +27,7 @@ pub struct Presenter {
     foreground: Foreground,
     records: Records,
     pub standing: Standing,
+    pub(super) local_runtime: Option<InferenceRuntime>,
     update: Update,
     appearance: Appearance,
     style: Vec<StyleLine>,
@@ -65,6 +66,7 @@ impl Presenter {
             foreground: Foreground::default(),
             records: Records::open(options.data_dir.as_deref()),
             standing: Standing::new(),
+            local_runtime: None,
             update: Update::default(),
             appearance,
             style: Vec::new(),
@@ -256,6 +258,7 @@ impl Presenter {
                 downloaded: models.as_deref().map(downloaded).unwrap_or_default(),
                 partial: models.as_deref().map(partly_downloaded).unwrap_or_default(),
                 stage: self.standing.model().clone(),
+                local_runtime: self.local_runtime,
                 folder: models.unwrap_or_default(),
             },
             people: self.people.clone(),

@@ -94,6 +94,7 @@ pub fn sample_overview() -> Overview {
             ],
             partial: vec![ModelPreset::Large],
             stage: Model::Ready,
+            local_runtime: Some(pith_core::InferenceRuntime::Cpu),
             folder: PathBuf::from(r"C:\Users\you\AppData\Local\Pith\data\models"),
         },
         dictation: DictationView::Ready,
