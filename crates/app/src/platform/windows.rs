@@ -34,6 +34,9 @@ fn start() -> Result<(), String> {
     let installed = Installed::open();
     if let Some(installed) = &installed {
         installed.apply_pending(config.check_updates);
+        if config.check_updates {
+            updates::switch_to_avx_build();
+        }
     }
     if !roots.portable
         && let Err(error) = ensure_start_menu_shortcut()

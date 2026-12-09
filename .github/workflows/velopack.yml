@@ -45,3 +45,12 @@ jobs:
     with:
       exe-artifact: pith-exe
       delta: false
+
+  package-avx:
+    needs: build
+    uses: ./.github/workflows/velopack-package.yml
+    with:
+      exe-artifact: pith-exe
+      delta: false
+      channel: win-avx
+      artifact: velopack-avx

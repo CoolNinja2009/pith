@@ -4,6 +4,10 @@ All notable changes to Pith are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Added
+
+- Older Windows PCs with AVX but not AVX2, FMA or F16C (most PCs from before about 2013, such as a Core i7-2600K) can now run the built-in model. Pith installed with `pith-setup.exe` notices such a CPU, fetches a build made for it and restarts by itself, then keeps updating that build. It is slower than the normal build. `pith.exe` and the portable zip still need AVX2 and say to use `pith-setup.exe` on such a CPU.
+
 ### Changed
 
 - The welcome window now lists where to turn off other Tab suggestions (Word and Outlook, Gmail, Windows) one per line instead of in one long paragraph.

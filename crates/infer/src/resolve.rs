@@ -36,7 +36,7 @@ pub fn resolve_backend(
     }
     cpu_supported().map_err(|missing| {
         let instead = if cfg!(windows) && avx_build_would_run() {
-            "download pith-avx.exe from the release page, which runs on this CPU, or set remote_url in settings to use a server"
+            "Pith installed with pith-setup.exe fetches a build for this CPU and restarts by itself while update checks are on, or set remote_url in settings to use a server"
         } else {
             "set remote_url in settings to use a server instead"
         };
