@@ -4,7 +4,7 @@ use pith_core::{Config, Model, ModelPreset, Transfer, available_cores};
 
 use crate::Failure;
 use crate::models::{download, find_local};
-use crate::worker::{Backend, cpu_supported};
+use crate::worker::{Backend, avx_build_would_run, cpu_supported};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Stage {
@@ -35,7 +35,12 @@ pub fn resolve_backend(
         });
     }
     cpu_supported().map_err(|missing| {
-        Failure::once(format!("this CPU lacks {missing}, which the built-in model needs; set remote_url in settings to use a server instead"))
+        let instead = if cfg!(windows) && avx_build_would_run() {
+            "download pith-avx.exe from the release page, which runs on this CPU, or set remote_url in settings to use a server"
+        } else {
+            "set remote_url in settings to use a server instead"
+        };
+        Failure::once(format!("this CPU lacks {missing}, which the built-in model needs; {instead}"))
     })?;
     let spec = config.preset(recommended).spec();
     let model_path = match config

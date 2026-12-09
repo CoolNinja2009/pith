@@ -331,22 +331,63 @@ fn run(
 }
 
 #[cfg(target_arch = "x86_64")]
-pub fn cpu_supported() -> Result<(), String> {
-    let missing: Vec<&str> = [
-        ("AVX", std::arch::is_x86_feature_detected!("avx")),
-        ("AVX2", std::arch::is_x86_feature_detected!("avx2")),
-        ("FMA", std::arch::is_x86_feature_detected!("fma")),
-        ("F16C", std::arch::is_x86_feature_detected!("f16c")),
+fn compiled_for() -> [(&'static str, bool, bool); 5] {
+    let on = |flag: Option<&str>| flag != Some("OFF");
+    [
+        (
+            "AVX",
+            on(option_env!("GGML_AVX")),
+            std::arch::is_x86_feature_detected!("avx"),
+        ),
+        (
+            "AVX2",
+            on(option_env!("GGML_AVX2")),
+            std::arch::is_x86_feature_detected!("avx2"),
+        ),
+        (
+            "FMA",
+            on(option_env!("GGML_FMA")),
+            std::arch::is_x86_feature_detected!("fma"),
+        ),
+        (
+            "F16C",
+            on(option_env!("GGML_F16C")),
+            std::arch::is_x86_feature_detected!("f16c"),
+        ),
+        (
+            "BMI2",
+            on(option_env!("GGML_BMI2")),
+            std::arch::is_x86_feature_detected!("bmi2"),
+        ),
     ]
-    .into_iter()
-    .filter(|(_, present)| !present)
-    .map(|(name, _)| name)
-    .collect();
+}
+
+#[cfg(target_arch = "x86_64")]
+pub fn cpu_supported() -> Result<(), String> {
+    let missing: Vec<&str> = compiled_for()
+        .into_iter()
+        .filter(|(_, needed, present)| *needed && !present)
+        .map(|(name, _, _)| name)
+        .collect();
     if missing.is_empty() {
         Ok(())
     } else {
         Err(missing.join("/"))
     }
+}
+
+#[cfg(target_arch = "x86_64")]
+pub fn avx_build_would_run() -> bool {
+    let features = compiled_for();
+    let needs_more = features
+        .iter()
+        .any(|(name, needed, _)| *name != "AVX" && *needed);
+    needs_more && features[0].2
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+pub fn avx_build_would_run() -> bool {
+    false
 }
 
 #[cfg(not(target_arch = "x86_64"))]
