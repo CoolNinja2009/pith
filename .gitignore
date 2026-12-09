@@ -1,4 +1,5 @@
 /target
+/AGENTS.md
 *.gguf
 *.bmp
 /e2e-*.png

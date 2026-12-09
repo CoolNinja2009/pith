@@ -1,13 +1,12 @@
 use std::sync::Mutex;
-use std::sync::mpsc::Sender;
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-use crate::field::reader::Poke;
+use crate::field::reader::Changes;
 
-static TARGET: Mutex<Option<Sender<Poke>>> = Mutex::new(None);
+static TARGET: Mutex<Option<Changes>> = Mutex::new(None);
 
 const EVENTS: [u32; 5] = [
     EVENT_OBJECT_FOCUS,
@@ -39,14 +38,14 @@ unsafe extern "system" fn on_event(
     if let Ok(guard) = TARGET.lock()
         && let Some(sender) = guard.as_ref()
     {
-        let _ = sender.send(Poke::Changed);
+        sender.notify();
     }
 }
 
 pub struct Hooks(Vec<HWINEVENTHOOK>);
 
 impl Hooks {
-    pub fn install(target: Sender<Poke>) -> Self {
+    pub fn install(target: Changes) -> Self {
         if let Ok(mut guard) = TARGET.lock() {
             *guard = Some(target);
         }
@@ -71,6 +70,9 @@ impl Hooks {
 
 impl Drop for Hooks {
     fn drop(&mut self) {
+        if let Ok(mut target) = TARGET.lock() {
+            *target = None;
+        }
         for hook in &self.0 {
             unsafe {
                 let _ = UnhookWinEvent(*hook);

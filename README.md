@@ -36,7 +36,7 @@
     </td>
     <td width="33%" valign="top">
       <h3>Light enough for any laptop</h3>
-      No GPU. 8 GB of RAM is enough, and the smallest model needs about 340 MB of it. One 14 MB exe.
+      Runs on the CPU by default. 8 GB of RAM is enough, and the smallest model needs about 340 MB of it. One 14 MB exe.
     </td>
     <td width="33%" valign="top">
       <h3>Tab to keep it</h3>
@@ -207,6 +207,8 @@ cargo test --workspace
 ```
 
 Needs Rust (MSVC toolchain), CMake and libclang. Details in [docs/architecture.md](docs/architecture.md#build-and-test).
+
+For the optional GPU runtime, see [Vulkan build instructions](docs/architecture.md#gpu-inference).
 
 Found a bug or an app where Pith does not work? [Open an issue](https://github.com/kunalgoesbyken/pith/issues/new/choose).
 

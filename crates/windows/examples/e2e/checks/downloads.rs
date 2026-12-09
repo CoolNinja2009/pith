@@ -85,6 +85,7 @@ pub(crate) fn prepare_other_model(
         model_path,
         threads: config.resolved_threads(available_cores()),
         context_tokens: config.context_tokens,
+        runtime: config.inference_runtime,
         idle_unload_secs: config.idle_unload_secs,
     })
 }
