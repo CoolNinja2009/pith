@@ -4,8 +4,11 @@ All notable changes to Pith are listed here. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-09
+
 ### Fixed
 
+- 0.4.1 could switch a PC that has AVX2 to the slower build made for older CPUs, because the check only asked whether the CPU has AVX. Only a CPU that lacks AVX2, FMA or F16C switches now. The switch files were taken off the 0.4.1 release shortly after it came out, so a PC that did not check for updates in that time was not affected. If Pith feels slower than before on a newer PC, install `pith-setup.exe` again.
 - Windows: Pith no longer reads the focused window every time the page changes while no text box is focused. In Chrome, a playing video or a moving scrollbar could make Pith look at the window many times a second, and some people saw Chrome freeze briefly. It now looks again only when focus moves, when you type, or while a text box is focused.
 
 ## [0.4.1] - 2026-12-09
@@ -344,7 +347,8 @@ First release. Windows first, with an experimental Linux build.
 - Every release has `pith.exe`, a portable zip, the Linux tarball and a `SHA256SUMS` file, each with a GitHub build attestation. See [docs/verify.md](docs/verify.md).
 - `pith.exe` is not code-signed yet.
 
-[Unreleased]: https://github.com/kunalgoesbyken/pith/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/kunalgoesbyken/pith/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/kunalgoesbyken/pith/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/kunalgoesbyken/pith/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/kunalgoesbyken/pith/compare/v0.3.5...v0.4.0
 [0.3.5]: https://github.com/kunalgoesbyken/pith/compare/v0.3.4...v0.3.5
